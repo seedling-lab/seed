@@ -51,12 +51,14 @@ def read_bar_file(path, market):
     if df.empty:
         return None
     if market == "KR":
-        out = pd.DataFrame({"date": df["일자"], "close": _num(df["주식종가"]), "value": _num(df.get("누적거래대금", pd.Series(dtype=str))),
+        out = pd.DataFrame({"date": df["일자"], "close": _num(df["주식종가"]), "open": _num(df.get("시가", pd.Series(dtype=str))),
+                            "value": _num(df.get("누적거래대금", pd.Series(dtype=str))),
                             "frg": _num(df.get("외국인순매수수량", pd.Series(dtype=str))),
                             "ins": _num(df.get("기관순매수거래량", pd.Series(dtype=str)))})
     else:
         c = _num(df["종가"])
-        out = pd.DataFrame({"date": df["일자"], "close": c, "value": c * _num(df["누적거래량"])})
+        out = pd.DataFrame({"date": df["일자"], "close": c, "open": _num(df.get("시가", pd.Series(dtype=str))),
+                            "value": c * _num(df["누적거래량"])})
     out = out[out["date"] >= START[market]].dropna(subset=["close"])
     out = out[out["close"] > 0]
     return out.drop_duplicates("date")
@@ -90,7 +92,7 @@ def build(market, src, panel, keep=None):
 
 def save_panel(df, path):
     df = df.copy()
-    for k in ("close", "value", "frg", "ins"):
+    for k in ("close", "open", "value", "frg", "ins"):
         if k in df:
             df[k] = df[k].astype("float64")
     df.sort_values(["code", "date"]).to_parquet(path, index=False)
@@ -113,6 +115,8 @@ def merge_recent(old, new):
         if np.isfinite(r) and r > 0 and abs(r - 1) > 0.002:
             old = old.copy()
             old["close"] *= r
+            if "open" in old:
+                old["open"] *= r      # 시가도 종가와 같은 수정 배수
             for k in ("frg", "ins"):
                 if k in old:
                     old[k] /= r
@@ -130,14 +134,14 @@ def fetch_recent(client, market, item, days=45):
         d = client.request("GET", "/market/v1/candles/days",
                            {"mrkt_div_code": "J", "iscd": code, "mod_stpr_cls_code": "0", "from": fr, "to": to})
         rows = rows_of(d)
-        out = pd.DataFrame([{"date": _d(r), "close": _f(r.get("stck_clpr")), "value": _f(r.get("acml_tr_pbmn")),
+        out = pd.DataFrame([{"date": _d(r), "close": _f(r.get("stck_clpr")), "open": _f(r.get("oprc")), "value": _f(r.get("acml_tr_pbmn")),
                              "frg": _f(r.get("frgn_ntby_qty")), "ins": _f(r.get("orgn_ntby_vol"))} for r in rows])
     else:
         d = client.request("GET", "/market/v1/overseas/candles/days",
                            {"mrkt_div_code": "OV", "mrkt_cls_code": exch, "iscd": code, "dely_rltm_cls_code": "0",
                             "mod_stpr_cls_code": "0", "from": fr, "to": to})
         rows = rows_of(d)
-        out = pd.DataFrame([{"date": _d(r), "close": _f(r.get("prpr")),
+        out = pd.DataFrame([{"date": _d(r), "close": _f(r.get("prpr")), "open": _f(r.get("oprc")),
                              "value": (_f(r.get("prpr")) or 0) * (_f(r.get("acml_vol")) or 0)} for r in rows])
     if out.empty:
         return out
@@ -225,6 +229,54 @@ def factors(df, market):
     U = (V.rolling(20, min_periods=15).mean() >= lo_v) & (C >= lo_p)
     fwd = C.shift(-H) / C - 1
     return C, V, f, U, fwd
+
+
+# ───────── 신규 후보 검증용 입력(분석·보고서와 따로 — 기존 factors()/analyze() 는 그대로) ─────────
+def build_info(market, status_csv, list_csv=None):
+    """종목정보 [code, ind, shares] — 업종코드와 현재 상장주식수(시가총액 근사용).
+    KR: 종목목록 파일의 업종코드(세분 업종 업종코드2 우선, 없음=999999) + 상태 파일의 상장주수.
+    US: 상태 파일의 업종대분류명 + 상장주수. 지금 값 한 장이라 과거 업종·주식수 변화는 반영하지 못한다(근사)."""
+    st = pd.read_csv(status_csv, encoding="utf-8-sig", dtype=str)
+    out = pd.DataFrame({"code": st["종목코드"].str.strip(), "shares": _num(st["상장주수"])})
+    if market == "KR":
+        if list_csv:
+            ls = pd.read_csv(list_csv, encoding="utf-8-sig", dtype=str)
+            b = ls["업종코드2"].where(ls["업종코드2"].fillna("999999") != "999999", ls["업종코드1"])
+            ind = pd.Series(b.where(b.fillna("999999") != "999999").to_numpy(), index=ls["종목코드"].str.strip())
+            out["ind"] = out["code"].map(ind[~ind.index.duplicated()])
+        else:
+            out["ind"] = np.nan
+    else:
+        big = st["업종대분류명"].fillna("").str.strip()
+        out["ind"] = big.where(~big.isin(["", "미분류"]))
+    return out.drop_duplicates("code")
+
+
+def load_info(path):
+    d = pd.read_csv(path, dtype={"code": str, "ind": str})
+    return d.drop_duplicates("code").set_index("code")
+
+
+def candidate_inputs(df, info=None):
+    """신규 후보 계산 입력 — C 종가, V 거래대금, R 수익률, O 시가(수정), IND 업종, IDXR 업종 수익률(종목 동일가중), MCAP 시총 근사.
+    시가가 종가와 같은 수정 배수인지 점검: 시가/전일종가가 ±35% 를 벗어난 날의 비율을 diag 로 돌려준다(상하한 30% 라 정상이면 ~0)."""
+    from .newfactors import industry_returns
+    C = wide(df, "close")
+    V = wide(df, "value").reindex_like(C)
+    R = C.pct_change(fill_method=None)
+    O = wide(df, "open").reindex_like(C) if "open" in df and df["open"].notna().any() else None
+    diag = {}
+    if O is not None:
+        g = (O / C.shift(1)).replace([np.inf, -np.inf], np.nan)
+        n = g.notna().to_numpy().sum()
+        diag["시가_이상비율"] = float(((g < 0.65) | (g > 1.35)).to_numpy().sum() / n) if n else float("nan")
+    IND = SH = None
+    if info is not None:
+        IND = info["ind"].dropna() if "ind" in info else None
+        SH = info["shares"].dropna() if "shares" in info else None
+    IDXR = industry_returns(R, IND) if IND is not None and len(IND) else None
+    MCAP = C.mul(SH.reindex(C.columns), axis=1) if SH is not None and len(SH) else None
+    return C, V, R, O, IND, IDXR, MCAP, diag
 
 
 def backtest(f, U, fwd):

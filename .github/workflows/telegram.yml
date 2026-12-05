@@ -44,5 +44,5 @@ jobs:
           python3 -m seed.telegram collect --out tg_out $ARGS
       - name: 드라이브에 올리기
         if: always()
-        run: |
-          [ -d tg_out ] && rclone move tg_out seed:리서치자료/증권사_텔레그램 --transfers 8 --stats-one-line 2>&1 | tail -1 || true
+        # 실패를 숨기지 않는다(예전: `|| true` 로 실패해도 성공 표시). 본문·첨부가 다 올라간 뒤에만 진행 기록을 올림.
+        run: tools/tg_upload.sh tg_out "seed:리서치자료/증권사_텔레그램"

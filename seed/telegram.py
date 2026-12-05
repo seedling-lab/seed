@@ -302,12 +302,42 @@ def merge_day(old_txt, new_blocks):
 
 # ───────────────────────── 드라이브(rclone) ─────────────────────────
 
-def rclone_cat(remote):
-    try:
-        r = subprocess.run(["rclone", "cat", remote], capture_output=True, text=True)
-    except FileNotFoundError:
-        return None
-    return r.stdout if r.returncode == 0 else None
+class DriveReadError(RuntimeError):
+    """드라이브에서 읽지 못함(파일이 없는 것과 다름). 이 상태로 덮어쓰면 기존 자료를 잃으므로 그 채널·실행을 멈춘다."""
+
+
+MISSING_CODES = (3, 4)   # rclone 종료 코드: 3 = 폴더 없음, 4 = 파일 없음
+
+
+def rclone_cat(remote, tries=3):
+    """드라이브 파일 내용. 파일이 없으면 None(처음이라 정상). 읽기 실패(접속·권한·한도)는 DriveReadError.
+    '없음'과 '못 읽음'을 섞으면 못 읽은 날 기존 날짜 문서·진행 기록을 새 내용으로 덮어쓰게 된다."""
+    last = ""
+    for i in range(tries):
+        try:
+            r = subprocess.run(["rclone", "cat", remote], capture_output=True)
+        except FileNotFoundError:
+            raise DriveReadError("rclone 을 찾지 못함")
+        if r.returncode == 0:
+            return r.stdout.decode("utf-8")
+        err = r.stderr.decode("utf-8", errors="replace").lower()
+        if r.returncode in MISSING_CODES or "not found" in err:
+            return None
+        last = f"종료 코드 {r.returncode}"
+        if i + 1 < tries:
+            time.sleep(3 * (i + 1))
+    raise DriveReadError(f"드라이브 읽기 실패({last})")
+
+
+def save_progress(out, states):
+    """진행 기록을 로컬에 쓴다(통째로 바꿔치기 — 쓰다 끊겨도 반쪽 파일이 남지 않음).
+    드라이브 올리기는 워크플로(tools/tg_upload.sh)가 본문·첨부가 다 올라간 뒤에만 한다."""
+    p = os.path.join(out, PROG)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(states, f, ensure_ascii=False, indent=1, sort_keys=True)
+    os.replace(tmp, p)
 
 
 # ───────────────────────── 수집 ─────────────────────────
@@ -445,9 +475,14 @@ def main(argv=None):
     if a.channel:
         chans = [c for c in chans if c["name"] == a.channel]
     os.makedirs(a.out, exist_ok=True)
-    raw = rclone_cat(f"{a.dest}/{PROG}")
-    states = json.loads(raw) if raw else {}
-    bad = []
+    try:
+        raw = rclone_cat(f"{a.dest}/{PROG}")
+        states = json.loads(raw) if raw else {}
+    except (DriveReadError, ValueError) as e:
+        # 진행 기록을 못 읽은 채로 시작하면 모든 채널이 처음처럼 되고, 기록도 빈 것으로 덮어쓴다 → 아무것도 하지 않고 실패로 끝냄
+        print(f"진행 기록을 읽지 못해 중단: {type(e).__name__}: {str(e)[:120]}", flush=True)
+        return 2
+    bad, hard = [], []
     for c in chans:
         st = states.setdefault(c["name"], {})
         try:
@@ -456,12 +491,15 @@ def main(argv=None):
         except Exception as e:
             st["fail"] = st.get("fail", 0) + 1
             print(f"[{c['name']}] 실패 {st['fail']}번째: {type(e).__name__}: {str(e)[:120]}", flush=True)
+            if isinstance(e, DriveReadError):
+                hard.append(c["name"])    # 드라이브 쪽 문제는 3번을 기다리지 않고 바로 실패로 알림
             if st["fail"] == FAIL_MAIL_AT or (st["fail"] > FAIL_MAIL_AT and st["fail"] % 24 == 0):
                 bad.append(c["name"])
-    p = os.path.join(a.out, PROG)
-    os.makedirs(os.path.dirname(p), exist_ok=True)
-    with open(p, "w", encoding="utf-8") as f:
-        json.dump(states, f, ensure_ascii=False, indent=1, sort_keys=True)
+        save_progress(a.out, states)      # 채널마다 바로 저장(시간 제한으로 끊겨도 끝낸 채널은 남음)
+    save_progress(a.out, states)
+    if hard:
+        print("드라이브 읽기 실패 채널 수: " + str(len(hard)))
+        return 1
     if bad:
         print("연속 실패 알림: " + ", ".join(bad))
         return 1

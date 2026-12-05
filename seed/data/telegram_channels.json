@@ -21,6 +21,16 @@
     {"name": "kwusa", "label": "키움증권_미국주식", "first_pages": 3},
     {"name": "hedgecat0301", "label": "키움증권_전략시황", "first_pages": 3},
     {"name": "lim_econ", "label": "한화투자증권_경제", "first_pages": 3},
-    {"name": "Meritz_strategy", "label": "메리츠증권_투자전략팀", "first_pages": 3}
+    {"name": "Meritz_strategy", "label": "메리츠증권_투자전략팀", "first_pages": 3},
+    {"name": "sksresearch", "label": "SK증권_리서치", "first_pages": 3},
+    {"name": "KyoboRSC", "label": "교보증권_리서치센터", "first_pages": 3},
+    {"name": "kirsofficial", "label": "한국IR협의회", "first_pages": 3},
+    {"name": "KISemicon", "label": "한국투자증권_테크팀", "first_pages": 3},
+    {"name": "eugene2team", "label": "유진투자증권_테크인프라팀", "first_pages": 3},
+    {"name": "dsrsc", "label": "대신증권_종합리서치", "first_pages": 3},
+    {"name": "miraebond", "label": "미래에셋증권_채권경제", "first_pages": 3},
+    {"name": "hanaglobalbottomup", "label": "하나증권_해외주식분석", "first_pages": 3},
+    {"name": "sejongdata2013", "label": "세종기업데이터", "first_pages": 3},
+    {"name": "growthresearch", "label": "그로쓰리서치", "first_pages": 3}
   ]
 }

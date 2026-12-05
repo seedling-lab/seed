@@ -164,3 +164,133 @@ def test_main_fail_count_and_state_file(tmp_path, monkeypatch):
     assert tg.main(["collect", "--out", out]) == 0
     assert tg.main(["collect", "--out", out]) == 1                 # 3번째에서 한 번 알림
     assert json.load(open(os.path.join(out, tg.PROG), encoding="utf-8"))["meritz_research"]["fail"] == 3
+
+
+# ───────────── 드라이브 올리기·읽기 실패 처리(가짜 rclone, 네트워크 없음) ─────────────
+
+import stat
+import subprocess
+
+import pytest
+
+FAKE_RCLONE = """#!/usr/bin/env bash
+# 가짜 rclone: 받은 명령을 FAKE_LOG 에 적고, 명령별로 정한 종료 코드로 끝낸다.
+echo "$1" >> "$FAKE_LOG"
+case "$1" in
+  move)   exit "${FAKE_MOVE_RC:-0}" ;;
+  copyto) exit "${FAKE_COPY_RC:-0}" ;;
+  cat)    [ -n "${FAKE_CAT_OUT:-}" ] && printf '%s' "$FAKE_CAT_OUT"; echo "${FAKE_CAT_ERR:-}" >&2; exit "${FAKE_CAT_RC:-0}" ;;
+esac
+exit 0
+"""
+
+
+@pytest.fixture
+def fake_rclone(tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    f = bindir / "rclone"
+    f.write_text(FAKE_RCLONE)
+    f.chmod(f.stat().st_mode | stat.S_IEXEC)
+    log = tmp_path / "rclone.log"
+    monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    monkeypatch.setattr(tg.time, "sleep", lambda s: None)
+    return log
+
+
+def calls(log):
+    return log.read_text().split() if log.exists() else []
+
+
+def test_rclone_cat_missing_vs_error(fake_rclone, monkeypatch):
+    monkeypatch.setenv("FAKE_CAT_OUT", "내용")
+    assert tg.rclone_cat("seed:x") == "내용"
+    for rc in ("3", "4"):                                          # 폴더·파일 없음 = 처음이라 정상
+        monkeypatch.setenv("FAKE_CAT_RC", rc)
+        monkeypatch.setenv("FAKE_CAT_OUT", "")
+        assert tg.rclone_cat("seed:x") is None
+    monkeypatch.setenv("FAKE_CAT_RC", "1")                         # 다른 실패는 '없음'이 아님
+    monkeypatch.setenv("FAKE_CAT_ERR", "rateLimitExceeded")
+    with pytest.raises(tg.DriveReadError):
+        tg.rclone_cat("seed:x")
+    monkeypatch.setenv("FAKE_CAT_ERR", "object not found")         # 종료 코드가 달라도 글로 '없음'이면 없음
+    assert tg.rclone_cat("seed:x") is None
+
+
+def test_main_stops_without_touching_progress_when_unreadable(tmp_path, monkeypatch):
+    def boom(r):
+        raise tg.DriveReadError("x")
+    monkeypatch.setattr(tg, "rclone_cat", boom)
+    monkeypatch.setattr(tg, "get_page", lambda *a, **k: pytest.fail("진행 기록을 못 읽으면 수집을 시작하면 안 됨"))
+    out = str(tmp_path / "o")
+    assert tg.main(["collect", "--out", out]) == 2
+    assert not os.path.exists(os.path.join(out, tg.PROG))          # 빈 기록으로 덮어쓸 일 없음
+    monkeypatch.setattr(tg, "rclone_cat", lambda r: "{깨진 json")
+    assert tg.main(["collect", "--out", out]) == 2
+
+
+def test_day_file_read_failure_keeps_state_and_fails_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(tg.time, "sleep", lambda s: None)
+    saved = json.dumps({"meritz_research": {"last_id": 40, "deleted": [], "pending": {}}})
+
+    def cat(r):
+        if r.endswith(tg.PROG):
+            return saved
+        raise tg.DriveReadError("날짜 문서를 못 읽음")              # 기존 날짜 문서를 못 읽은 상황
+    monkeypatch.setattr(tg, "rclone_cat", cat)
+    monkeypatch.setattr(tg, "save_photo", lambda *a, **k: None)
+    monkeypatch.setattr(tg, "save_pdf_if_pdf", lambda *a, **k: None)
+    monkeypatch.setattr(tg, "get_page", lambda ch, before=None: [post(i) for i in range(41, 45)] if before is None else [])
+    monkeypatch.setattr(tg, "get_post", lambda ch, pid: (None, "failed"))
+    out = str(tmp_path / "o")
+    assert tg.main(["collect", "--out", out, "--channel", "meritz_research"]) == 1
+    st = json.load(open(os.path.join(out, tg.PROG), encoding="utf-8"))["meritz_research"]
+    assert st["last_id"] == 40                                     # 마지막 번호가 앞서가지 않음 → 다음 실행이 다시 받음
+    assert not list((tmp_path / "o").rglob("*_글.txt"))            # 덮어쓸 새 문서도 만들지 않음
+
+
+def test_progress_saved_after_every_channel(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(tg, "rclone_cat", lambda r: None)
+    monkeypatch.setattr(tg, "get_page", lambda *a, **k: [])
+    real = tg.save_progress
+    monkeypatch.setattr(tg, "save_progress", lambda out, st: (seen.append(1), real(out, st)))
+    tg.main(["collect", "--out", str(tmp_path / "o")])
+    n = len(json.load(open(tg.CONF, encoding="utf-8"))["channels"])
+    assert len(seen) == n + 1 and n >= 32                          # 채널마다 + 끝에 한 번, 채널 32개
+    assert not os.path.exists(os.path.join(tmp_path, "o", tg.PROG + ".tmp"))
+
+
+def run_upload(tmp_path, env):
+    out = tmp_path / "tg_out"
+    (out / "_진행").mkdir(parents=True, exist_ok=True)
+    (out / "_진행" / "telegram_v1.json").write_text("{}")
+    (out / "채널" / "2026-12-04").mkdir(parents=True, exist_ok=True)
+    (out / "채널" / "2026-12-04" / "2026-12-04_글.txt").write_text("x")
+    e = dict(os.environ, **env)
+    return subprocess.run(["bash", os.path.join(os.path.dirname(tg.__file__), "..", "tools", "tg_upload.sh"),
+                           str(out), "seed:dest"], capture_output=True, text=True, env=e)
+
+
+def test_upload_success_moves_content_then_progress(tmp_path, fake_rclone):
+    r = run_upload(tmp_path, {})
+    assert r.returncode == 0 and calls(fake_rclone) == ["move", "copyto"]       # 본문 먼저, 진행 기록은 그다음
+
+
+def test_upload_failure_is_not_hidden_and_progress_not_uploaded(tmp_path, fake_rclone):
+    r = run_upload(tmp_path, {"FAKE_MOVE_RC": "6"})                              # 일부만 올라가고 실패한 상황
+    assert r.returncode == 6 and calls(fake_rclone) == ["move"]                  # 실패로 끝나고 진행 기록은 안 올림
+    assert "::error::" in r.stdout
+
+
+def test_upload_progress_failure_fails_run(tmp_path, fake_rclone):
+    r = run_upload(tmp_path, {"FAKE_COPY_RC": "1"})
+    assert r.returncode == 1 and calls(fake_rclone) == ["move", "copyto"]
+    assert "::error::" in r.stdout
+
+
+def test_upload_nothing_to_do(tmp_path, fake_rclone):
+    r = subprocess.run(["bash", os.path.join(os.path.dirname(tg.__file__), "..", "tools", "tg_upload.sh"),
+                        str(tmp_path / "없음"), "seed:dest"], capture_output=True, text=True)
+    assert r.returncode == 0 and calls(fake_rclone) == []

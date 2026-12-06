@@ -22,8 +22,12 @@ NEED = {("재무상태표", "자산총계"), ("재무상태표", "유동자산")
 def load_fin_long(src, codes=None):
     """재무 파일 폴더 → 긴 표. 필요한 (표, 항목) 열만 읽는다."""
     parts = []
+    pick = {}  # 12-06: 재무를 다시 받을 때 종목 이름이 바뀌면 같은 코드 파일이 둘 — 가장 새 파일만
     for p in sorted(glob.glob(os.path.join(src, "*.csv"))):
-        code = os.path.basename(p)[:-4].split("_")[0]
+        c = os.path.basename(p)[:-4].split("_")[0]
+        if c not in pick or os.path.getmtime(p) > os.path.getmtime(pick[c]):
+            pick[c] = p
+    for code, p in sorted(pick.items()):
         if codes is not None and code not in codes:
             continue
         try:

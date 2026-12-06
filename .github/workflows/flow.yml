@@ -1,0 +1,38 @@
+name: flow
+# 국내 투자자·프로그램 매일 파일을 손으로 받기(빈 날 채우기·시험). 평소에는 daily.yml 국내 단계가 매일 받는다.
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "거래일 YYYY-MM-DD (파일 이름)"
+        required: true
+      since:
+        description: "이 날짜부터 YYYYMMDD (빈칸 = 10일 전부터)"
+        default: ""
+      limit:
+        description: "종목 수 제한(0 = 전부). 0이 아니면 드라이브에 안 올림"
+        default: "0"
+permissions:
+  contents: read
+concurrency:
+  group: meritz
+  cancel-in-progress: false
+jobs:
+  flow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 받기·올리기
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
+          MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
+        run: |
+          tools/rclone_setup.sh
+          S="${{ inputs.since }}"; python3 -m seed.flow_daily "${{ inputs.date }}" --out flow --limit "${{ inputs.limit }}" ${S:+--since $S}
+          find flow -name '*.csv' -exec sh -c 'echo "$1 $(wc -l < "$1")줄"' _ {} \;
+          [ "${{ inputs.limit }}" = "0" ] && rclone copy flow seed:seed자료 -v 2>&1 | grep -E 'Copied|ERROR' || true

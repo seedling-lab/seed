@@ -1,0 +1,64 @@
+name: fin-refresh
+# 국내 재무 다시 받기 (12-06 사용자 결정). 과거분(history kr_fin)은 한 번 받고 끝나 새 분기 재무가 안 들어왔다.
+# 분기 공시가 나온 뒤 전 종목 재무를 새로 받아 04_재무/KR 을 갱신한다.
+# 바뀐 파일만 바꾸고(--checksum), 바뀌기 전 파일은 04_재무/KR_이전/{날짜}/ 로 옮겨 보관한다(덮어써 잃지 않음).
+# 예약: 4·5·8·11월 마지막 주쯤(사업·분기보고서 마감 뒤) 02:10 KST. 빠지면 매일 수집의 '저장 확인'이 130일 넘으면 경고.
+#   02:10 KST = 17:10 UTC 전날
+on:
+  schedule:
+    - cron: "10 17 4 4 *"
+    - cron: "10 17 24 5 *"
+    - cron: "10 17 24 8 *"
+    - cron: "10 17 24 11 *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "종목 수 제한(0 = 전부). 시험이면 드라이브에 올리지 않고 로그만"
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: meritz
+  cancel-in-progress: false
+
+jobs:
+  fin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: tools/rclone_setup.sh
+      - name: 재무 받기 (드라이브에는 아직 안 올림)
+        env:
+          MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
+          MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
+        run: |
+          # --dest "" : 진행 기록을 안 읽어 처음부터 전 종목, 만든 파일은 hist_out/up/04_재무/KR 에 남음
+          python3 -m seed.history --streams kr_fin --dest "" --budget-min 240 --limit "${{ inputs.limit || '0' }}"
+          echo "받은 파일 $(ls hist_out/up/04_재무/KR 2>/dev/null | wc -l)개"
+      - name: 드라이브 갱신 (바뀐 파일만, 이전 판 보관)
+        if: (inputs.limit || '0') == '0'
+        run: |
+          N=$(ls hist_out/up/04_재무/KR 2>/dev/null | wc -l)
+          [ "$N" -ge 2000 ] || { echo "받은 파일 $N개 — 너무 적어 드라이브를 바꾸지 않음"; exit 1; }
+          D=$(TZ=Asia/Seoul date +%F)
+          rclone copy hist_out/up/04_재무/KR "seed:seed자료/04_재무/KR" --checksum \
+            --backup-dir "seed:seed자료/04_재무/KR_이전/$D" --transfers 8 --stats-one-line -v 2>&1 | grep -cE 'Copied' | sed 's/^/바뀐 파일 /' || true
+          printf '{"시각":"%s","작업":"재무갱신","시장":"KR","결과":"정상","내용":"받은 파일 %s개 · 이전 판 04_재무/KR_이전/%s"}' \
+            "$(TZ=Asia/Seoul date '+%F %T')" "$N" "$D" > SUMMARY.json
+      - name: 수집일지 쓰기
+        if: always() && (inputs.limit || '0') == '0'
+        run: |
+          J="seed:seed자료/00_안내/수집일지.csv"
+          rclone copyto "$J" /tmp/old.csv 2>/dev/null || : > /tmp/old.csv
+          set +e; python3 tools/journal.py /tmp/old.csv /tmp/new.csv 재무갱신 KR; rc=$?; set -e
+          rclone copyto /tmp/new.csv "$J"
+          exit $rc

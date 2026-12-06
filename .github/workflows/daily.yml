@@ -148,6 +148,25 @@ jobs:
           python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log "q/추천기록_$M.csv" --out "q/최신_${K}_수치.md" $PLAN
           mkdir -p q/날짜 && cp "q/최신_${K}_수치.md" "q/날짜/${D}_${K}_수치.md"
           rclone copy q "$Q" -v 2>&1 | grep -E 'Copied|ERROR' || true
+      - name: 투자자·프로그램 매일 (국내, 최근 10일 — 12-02 뒤 빈 날도 채움)
+        if: hashFiles('TRADE_DATE') != '' && steps.pick.outputs.market == 'KR' && steps.pick.outputs.limit == '0'
+        continue-on-error: true
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
+          MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
+        run: |
+          tools/rclone_setup.sh
+          python3 -m seed.flow_daily "$(cat TRADE_DATE)" --out flow
+          rclone copy flow seed:seed자료 -v 2>&1 | grep -E 'Copied|ERROR' || true
+      - name: 저장 확인 (정상 종료여도 드라이브 자료가 실제로 늘었나)
+        if: hashFiles('TRADE_DATE') != '' && steps.pick.outputs.limit == '0'
+        continue-on-error: true
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          python3 tools/freshness.py "${{ steps.pick.outputs.market }}" "$(cat TRADE_DATE)"
       - name: 수집일지 쓰기·점검 (경고·실패면 이 단계가 실패 → 메일)
         if: always()
         env:

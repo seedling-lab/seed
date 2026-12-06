@@ -294,3 +294,15 @@ def test_upload_nothing_to_do(tmp_path, fake_rclone):
     r = subprocess.run(["bash", os.path.join(os.path.dirname(tg.__file__), "..", "tools", "tg_upload.sh"),
                         str(tmp_path / "없음"), "seed:dest"], capture_output=True, text=True)
     assert r.returncode == 0 and calls(fake_rclone) == []
+
+
+def test_unsupported_attachments_counted_separately_from_failures(tmp_path, monkeypatch):
+    monkeypatch.setattr(tg.time, "sleep", lambda s: None)
+    monkeypatch.setattr(tg, "rclone_cat", lambda r: None)
+    monkeypatch.setattr(tg, "save_photo", lambda u, base: None)                  # 그림은 받다 실패
+    monkeypatch.setattr(tg, "save_pdf_if_pdf", lambda *a, **k: None)
+    pages = {None: [post(1, docs=["a.pdf", "b.xlsx"], video=True), post(2, photos=["https://x/y.jpg"])]}
+    monkeypatch.setattr(tg, "get_page", lambda ch, before=None: pages.get(before, []))
+    monkeypatch.setattr(tg, "get_post", lambda ch, pid: (None, "failed"))
+    stat = tg.collect_channel({"name": "c", "label": "라벨", "first_pages": 1}, {}, str(tmp_path), "seed:x")
+    assert stat["앱전용첨부"] == 2 and stat["동영상"] == 1 and stat["그림실패"] == 1

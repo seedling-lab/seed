@@ -354,7 +354,8 @@ def collect_channel(cfg, state, out, dest, pages_override=None):
     msgs = get_page(ch)
     if not msgs:
         raise RuntimeError("글을 하나도 읽지 못함(공개 미리보기가 닫혔거나 화면 구조가 바뀜)")
-    stat = {"글": 0, "그림": 0, "PDF": 0, "삭제": 0, "못받음": 0, "시각없음": 0, "쪽": 0, "끝까지못감": 0}
+    stat = {"글": 0, "그림": 0, "PDF": 0, "삭제": 0, "못받음": 0, "시각없음": 0, "쪽": 0, "끝까지못감": 0,
+            "앱전용첨부": 0, "동영상": 0, "그림실패": 0}   # 앞의 셋: 웹 미리보기로는 못 받는 것(의도된 한계)과 받다 실패한 것을 구분해 센다
     while True:
         pages += 1
         for p in msgs:
@@ -422,6 +423,7 @@ def collect_channel(cfg, state, out, dest, pages_override=None):
                 stat["그림"] += 1
             else:
                 notes.append(f"그림 {n}: 받지 못함")
+                stat["그림실패"] += 1
         k = 0
         for u in p["links"][:MAX_LINKS]:
             if urllib.parse.urlparse(u).hostname in ("t.me", "telegram.me", "telegram.org"):
@@ -433,8 +435,10 @@ def collect_channel(cfg, state, out, dest, pages_override=None):
                 stat["PDF"] += 1
         for d in p["docs"]:
             notes.append(f"파일 '{d}': 웹 미리보기로는 받을 수 없음(앱에서만)")
+            stat["앱전용첨부"] += 1
         if p["video"]:
             notes.append("동영상: 받지 않음")
+            stat["동영상"] += 1
         by_day.setdefault(day, {})[pid] = render(ch, p, kst, files, notes)
         stat["글"] += 1
         done_max = pid

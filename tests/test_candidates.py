@@ -171,3 +171,25 @@ def test_build_info_and_candidate_inputs(tmp_path):
     assert MCAP.loc[dates[0], "000002"] == 50.0 * 200 and set(IDXR.columns) == {"KGS01P", "KGS26P"}
     df.loc[(df["code"] == "000001") & (df["date"] >= dates[10]), "open"] *= 5      # 수정 배수가 안 맞는 시가
     assert quant.candidate_inputs(df, info)[7]["시가_이상비율"] > 0
+
+
+def test_check_inputs_flags_mismatched_open(tmp_path):
+    dates = pd.bdate_range("2020-01-01", periods=30).strftime("%Y-%m-%d")
+    rows = [{"code": f"{k:06d}", "date": d, "close": 100.0 + i, "open": 100.0 + i - 0.5, "value": 1e9}
+            for k in range(1, 9) for i, d in enumerate(dates)]
+    df = pd.DataFrame(rows)
+    ok = quant.check_inputs(df)
+    assert any("±35% 밖인 날 비율 0.0000%" in x for x in ok) and any("0일" in x for x in ok)
+    df.loc[df["date"] >= dates[10], "open"] *= 5                       # 모든 종목 같은 날부터 어긋남
+    bad = quant.check_inputs(df)
+    assert any("1일" in x or "일 —" in x for x in bad if "한꺼번에" in x)
+    assert quant.check_inputs(df.drop(columns="open"))[1].startswith("시가: 패널에 없음")
+
+
+def test_info_and_check_cli(tmp_path):
+    st = tmp_path / "s.csv"
+    st.write_text("종목코드,상장주수,업종대분류명\n000001,100,기술\n", encoding="utf-8-sig")
+    out = tmp_path / "i.csv"
+    assert quant.main(["info", "US", "--status", str(st), "--panel", "x", "--out", str(out)]) == 0
+    assert out.read_text(encoding="utf-8").splitlines()[0].split(",") == ["code", "shares", "ind"]
+    assert quant.load_info(str(out)).loc["000001", "shares"] == 100

@@ -279,6 +279,33 @@ def candidate_inputs(df, info=None):
     return C, V, R, O, IND, IDXR, MCAP, diag
 
 
+def check_inputs(df, info=None):
+    """검증 전 입력 점검(가격·종목 코드 없이 비율·개수만): 시가 정합, 종목정보 채워짐 정도."""
+    C, V, R, O, IND, IDXR, MCAP, diag = candidate_inputs(df, info)
+    L = [f"종목 {C.shape[1]}개 · {C.shape[0]}거래일 ({C.index[0]} ~ {C.index[-1]})"]
+    if O is None:
+        L.append("시가: 패널에 없음 — 패널을 다시 만들어야 함")
+    else:
+        cov = float(O.notna().to_numpy().sum() / max(C.notna().to_numpy().sum(), 1))
+        L.append(f"시가 채워짐 {cov:.1%} · 시가/전일종가가 ±35% 밖인 날 비율 {diag['시가_이상비율']:.4%}")
+        g = (O / C.shift(1)).replace([np.inf, -np.inf], np.nan)
+        bad = (g < 0.65) | (g > 1.35)
+        per_day = bad.sum(axis=1)
+        hot = per_day[per_day >= max(5, int(0.02 * C.shape[1]))]
+        L.append(f"한 날 여러 종목이 한꺼번에 어긋난 날(수정 배수 불일치 의심) {len(hot)}일"
+                 + (f" — 예: {', '.join(hot.index[:5])}" if len(hot) else ""))
+        per_code = bad.sum(axis=0)
+        L.append(f"어긋난 날이 있는 종목 {int((per_code > 0).sum())}개 (3일 넘는 종목 {int((per_code > 3).sum())}개)")
+    if info is not None:
+        L.append(f"종목정보 {len(info)}개 · 업종 있음 {int(info['ind'].notna().sum()) if 'ind' in info else 0}"
+                 f" · 상장주식수 있음 {int(info['shares'].notna().sum()) if 'shares' in info else 0}")
+        if IND is not None and len(IND):
+            L.append(f"패널 종목 중 업종 있음 {int(C.columns.isin(IND.index).sum())}개 · 업종 수 {IND.nunique()}")
+        if MCAP is not None:
+            L.append(f"시총 근사 채워짐 {float(MCAP.notna().to_numpy().sum() / max(C.notna().to_numpy().sum(), 1)):.1%}")
+    return L
+
+
 def backtest(f, U, fwd):
     """→ (신호별 초과수익 표[기간×신호], 기간별 전체 평균, 리밸런스 일자들)"""
     dates = U.index
@@ -531,7 +558,7 @@ def names_of(market):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["build", "update", "analyze"])
+    ap.add_argument("mode", choices=["build", "update", "analyze", "info", "check"])
     ap.add_argument("market", choices=["KR", "US"])
     ap.add_argument("--src", default="")
     ap.add_argument("--panel", required=True)
@@ -539,6 +566,9 @@ def main(argv=None):
     ap.add_argument("--log", default="")
     ap.add_argument("--out", default="수치.md")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--status", default="")
+    ap.add_argument("--list", default="")
+    ap.add_argument("--info", default="")
     a = ap.parse_args(argv)
     if a.mode == "build":
         keep = None
@@ -548,6 +578,13 @@ def main(argv=None):
         build(a.market, a.src, a.panel, keep)
     elif a.mode == "update":
         update(a.market, a.panel, limit=a.limit)
+    elif a.mode == "info":
+        build_info(a.market, a.status, a.list or None).to_csv(a.out, index=False, encoding="utf-8")
+    elif a.mode == "check":
+        info = load_info(a.info) if a.info and os.path.exists(a.info) else None
+        text = "\n".join(check_inputs(load_panel(a.panel), info))
+        print(text)
+        open(a.out, "w", encoding="utf-8").write(text + "\n")
     else:
         analyze(a.market, a.panel, a.date, a.log, a.out, names_of(a.market))
     return 0

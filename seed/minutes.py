@@ -165,7 +165,7 @@ def main(argv=None):
     ap.add_argument("--state", default="minutes_state.json")
     ap.add_argument("--budget", type=float, default=280, help="분 — 넘으면 열쇠를 저장하고 멈춤")
     ap.add_argument("--max-pages", type=int, default=0, help="종목당 쪽 수 제한(시험용)")
-    ap.add_argument("--threads", type=int, default=3)
+    ap.add_argument("--threads", type=int, default=5)
     a = ap.parse_args(argv)
     syms = [s.strip().upper() for s in a.symbols.split(",") if s.strip()] or read_symbols()
     from .snapshot import targets

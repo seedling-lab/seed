@@ -10,7 +10,7 @@ on:
         description: "KR / US / both"
         default: both
       what:
-        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험) / plan(국내 새 점수 방식 시험 — 기록·보고서 안 바꿈)"
+        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험) / refresh(패널을 최근 45일로 채우고 최신 수치 파일만 다시 만듦 — 추천기록 안 건드림) / plan(국내 새 점수 방식 시험 — 기록·보고서 안 바꿈)"
         default: both
 permissions:
   contents: read
@@ -85,3 +85,20 @@ jobs:
             cat "q/빼기시험_$M.md"
             rclone copyto "q/빼기시험_$M.md" "seed:seed자료/12_퀀트/빼기시험_$M.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
           fi
+      - name: 최신 수치 새로 고침 (what=refresh)
+        if: inputs.what == 'refresh' && (inputs.market == 'both' || inputs.market == matrix.m)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
+          MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
+        run: |
+          # 12-06: 패널을 다시 만들면서 12-03·12-04분이 빠져 최신 수치가 11-30 자료로 덮인 것을 바로잡음.
+          # 추천기록은 임시 사본으로만 쓰고 드라이브에 올리지 않는다(이미 쌓인 기록을 안 바꿈).
+          M=${{ matrix.m }}; K=$([ "$M" = KR ] && echo 국내 || echo 미국)
+          rclone copyto "seed:seed자료/12_퀀트/추천기록_$M.csv" /tmp/log.csv 2>/dev/null || true
+          python3 -m seed.quant update "$M" --panel "q/패널_$M.parquet"
+          PLAN=""; [ "$M" = KR ] && PLAN="--info q/종목정보_$M.csv --fin fin --idx q/idx.csv"
+          D=$(TZ=Asia/Seoul date +%F)
+          python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log /tmp/log.csv --out "q/최신_${K}_수치.md" $PLAN
+          rclone copyto "q/패널_$M.parquet" "seed:seed자료/12_퀀트/패널_$M.parquet" -v 2>&1 | grep -E 'Copied|ERROR' || true
+          rclone copyto "q/최신_${K}_수치.md" "seed:seed자료/12_퀀트/최신_${K}_수치.md" -v 2>&1 | grep -E 'Copied|ERROR' || true

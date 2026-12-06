@@ -1,6 +1,11 @@
 name: probe
 # 자료별로 몇 년 전까지 받을 수 있는지 실측 (손으로 돌림). 로그엔 건수·날짜만.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "빈칸 = 기간 실측 · minutes = 분봉 개수"
+        default: ""
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -13,4 +18,4 @@ jobs:
       - env:
           MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
           MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
-        run: python3 -m seed.probe
+        run: python3 -m seed.probe${{ inputs.what == 'minutes' && '_minutes' || '' }}

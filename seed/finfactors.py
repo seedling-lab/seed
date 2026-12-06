@@ -192,6 +192,23 @@ def pit_wide(fin_long, dates, lag_q=45, lag_y=90, q4_use_lag_y=True):
 
 
 FIN_WORDS = r"금융|은행|증권|보험|캐피탈|카드|투자회사|리츠"
+# 업종지수 파일에 이름이 없는 코드 중 금융으로 보는 것: 코스피 금융(KGS14P)·증권(KGS16P) 사이 번호라 은행으로 추정
+EXTRA_FIN_CODES = {"KGS15P"}
+
+
+def fin_codes_from_index(path):
+    """국내 업종지수 파일(지수코드·한글종목명) → 금융 업종코드 집합. 종목정보의 업종값은 이름이 아니라 코드라서 필요하다.
+    파일이 없거나 못 읽으면 None(그때 fin_factors 는 이름 단어로 찾는데, 코드에는 안 걸려 금융업이 빠지지 않는다)."""
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        d = pd.read_csv(path, encoding="utf-8-sig", dtype=str)
+    except Exception:
+        return None
+    if "지수코드" not in d or "한글종목명" not in d:
+        return None
+    hit = d.loc[d["한글종목명"].fillna("").str.contains(FIN_WORDS), "지수코드"].dropna().str.strip()
+    return set(hit) | EXTRA_FIN_CODES
 
 
 def fin_factors(P, C, MCAP, IND=None, fin_ind_codes=None):

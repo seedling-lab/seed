@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from seed.finfactors import fin_factors, load_fin_long, pit_wide
+from seed.finfactors import fin_codes_from_index, fin_factors, load_fin_long, pit_wide
 from seed.newfactors import new_factors
 from seed.quant import (
     COST,
@@ -66,6 +66,7 @@ KNOWN_LIMITS = [
     'F01, F08, F12, F13은 식에 "확인 필요"로 남긴 변형입니다.',
     "US 재무는 없어서 F14~F19는 KR만 검증합니다.",
 ]
+KNOWN_LIMITS_RUN = []   # 실행마다 채우는 한계(금융업 제외 개수 등)
 
 
 def _get_liq_bounds(market):
@@ -314,15 +315,16 @@ def _build_markdown(market, summary_df, corr_df, name_map, rebal, base_stats, sk
     # 4. 알려진 한계
     lines.append("## 4. 알려진 한계")
     lines.append("")
-    for item in KNOWN_LIMITS:
+    for item in KNOWN_LIMITS + KNOWN_LIMITS_RUN:
         lines.append(f"- {item}")
     lines.append("")
 
     return "\n".join(lines)
 
 
-def run(market, panel, info, fin_dir=None, out_md=None):
+def run(market, panel, info, fin_dir=None, out_md=None, idx=None):
     """신규 후보 신호(KR: F01~F19, US: F01~F13)를 검증하고 마크다운 판정 보고서를 생성."""
+    KNOWN_LIMITS_RUN.clear()
     mkt = str(market).strip().upper()
     if mkt not in ("KR", "US"):
         raise ValueError(f"market은 'KR' 또는 'US'여야 합니다: {market}")
@@ -341,7 +343,12 @@ def run(market, panel, info, fin_dir=None, out_md=None):
     if mkt == "KR" and fin_dir is not None:
         fin_long = load_fin_long(fin_dir, C.columns)
         P = pit_wide(fin_long, C.index, lag_q=45, lag_y=90)
-        f.update(fin_factors(P, C, MCAP, IND))
+        fin_codes = fin_codes_from_index(idx)
+        f.update(fin_factors(P, C, MCAP, IND, fin_codes))
+        if IND is not None:
+            n_fin = int(IND.reindex(C.columns).isin(fin_codes or set()).sum())
+            KNOWN_LIMITS_RUN.append(f"금융업 제외(F14·F15·F17·F19): 금융 업종코드 {len(fin_codes or [])}개, 제외 종목 {n_fin}개"
+                                    + ("" if fin_codes else " — 업종지수 파일이 없어 금융업이 빠지지 않았음"))
 
     # 3) 기존 backtest로 기간별 초과수익 산출
     if len(f) > 0:
@@ -447,6 +454,7 @@ def _parse_args(argv=None):
     parser.add_argument("--info", required=True, help="종목정보 csv 파일 경로")
     parser.add_argument("--fin", dest="fin_dir", default=None, help="재무 CSV 폴더 경로 (KR 전용)")
     parser.add_argument("--out", dest="out_md", required=True, help="결과 마크다운 출력 경로")
+    parser.add_argument("--idx", default=None, help="국내 업종지수 csv(금융 업종코드 찾기, KR 재무용)")
     return parser.parse_args(argv)
 
 
@@ -458,6 +466,7 @@ def main(argv=None):
         info=args.info,
         fin_dir=args.fin_dir,
         out_md=args.out_md,
+        idx=args.idx,
     )
 
 

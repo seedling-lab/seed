@@ -15,6 +15,9 @@ on:
       limit:
         description: "종목 수 제한(0 = 전부). 시험이면 드라이브에 올리지 않고 로그만"
         default: "0"
+      codes:
+        description: "시험용: 이 코드만(쉼표로, 빈칸 = 전부). 넣으면 드라이브에 안 올림"
+        default: ""
 
 permissions:
   contents: read
@@ -42,10 +45,11 @@ jobs:
           MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
         run: |
           # --dest "" : 진행 기록을 안 읽어 처음부터 전 종목, 만든 파일은 hist_out/up/04_재무/KR 에 남음
-          python3 -m seed.history --streams kr_fin --dest "" --budget-min 240 --limit "${{ inputs.limit || '0' }}"
+          python3 -m seed.history --streams kr_fin --dest "" --budget-min 240 --limit "${{ inputs.limit || '0' }}" ${{ inputs.codes && format('--codes {0}', inputs.codes) || '' }}
+          for f in hist_out/up/04_재무/KR/*.csv; do [ -f "$f" ] && echo "$(basename "$f" | cut -c1-6) $(wc -l < "$f")줄 · 최근 재무연월 $(grep -oE '20[0-9]{4}' "$f" | sort | tail -1)"; done | head -5
           echo "받은 파일 $(ls hist_out/up/04_재무/KR 2>/dev/null | wc -l)개"
       - name: 드라이브 갱신 (바뀐 파일만, 이전 판 보관)
-        if: (inputs.limit || '0') == '0'
+        if: (inputs.limit || '0') == '0' && (inputs.codes || '') == ''
         run: |
           N=$(ls hist_out/up/04_재무/KR 2>/dev/null | wc -l)
           [ "$N" -ge 2000 ] || { echo "받은 파일 $N개 — 너무 적어 드라이브를 바꾸지 않음"; exit 1; }
@@ -55,7 +59,7 @@ jobs:
           printf '{"시각":"%s","작업":"재무갱신","시장":"KR","결과":"정상","내용":"받은 파일 %s개 · 이전 판 04_재무/KR_이전/%s"}' \
             "$(TZ=Asia/Seoul date '+%F %T')" "$N" "$D" > SUMMARY.json
       - name: 수집일지 쓰기
-        if: always() && (inputs.limit || '0') == '0'
+        if: always() && (inputs.limit || '0') == '0' && (inputs.codes || '') == ''
         run: |
           J="seed:seed자료/00_안내/수집일지.csv"
           rclone copyto "$J" /tmp/old.csv 2>/dev/null || : > /tmp/old.csv

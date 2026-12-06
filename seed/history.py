@@ -280,6 +280,7 @@ def main(argv=None):
     ap.add_argument("--streams", default="kr_bars,us_bars,kr_flow,kr_fin")
     ap.add_argument("--budget-min", type=float, default=300)
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--codes", default="", help="시험용: 이 코드만(쉼표로)")
     ap.add_argument("--threads", type=int, default=10, help="스트림마다 동시 종목 수")
     ap.add_argument("--out", default="hist_out")
     ap.add_argument("--dest", default="seed:seed자료", help="rclone 목적지. 빈 값이면 올리지 않음")
@@ -311,6 +312,8 @@ def main(argv=None):
     def run_stream(s):
         m, fn = STREAMS[s]
         todo = [it for it in lists[m] if it[0] not in progs[s].done]
+        if a.codes:
+            todo = [it for it in todo if it[0] in a.codes.split(",")]
         if a.limit:
             todo = todo[: a.limit]
         log(f"{s}: 남은 종목 {len(todo)}")

@@ -68,7 +68,14 @@ def main(argv=None):
     ap.add_argument("--threads", type=int, default=8)
     a = ap.parse_args(argv)
     from .snapshot import targets
-    items = [c for c, _, kind, _ in targets("KR") if kind == "ST"]
+    for i in range(3):  # 종목정보 파일 받기가 가끔 시간 초과 — 세 번까지
+        try:
+            items = [c for c, _, kind, _ in targets("KR") if kind == "ST"]
+            break
+        except OSError:
+            if i == 2:
+                raise
+            time.sleep(20)
     if a.limit:
         items = items[: a.limit]
     fr, to = window(a.trade_date, a.since, a.days)

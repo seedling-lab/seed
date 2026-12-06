@@ -10,7 +10,7 @@ on:
         description: "KR / US / both"
         default: both
       what:
-        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험)"
+        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험) / plan(국내 새 점수 방식 시험 — 기록·보고서 안 바꿈)"
         default: both
 permissions:
   contents: read
@@ -68,4 +68,12 @@ jobs:
             python3 -m seed.compare --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" $FIN $IDX --out "q/복합비교_$M.md"
             cat "q/복합비교_$M.md"
             rclone copyto "q/복합비교_$M.md" "seed:seed자료/12_퀀트/복합비교_$M.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
+          fi
+          if [ "$W" = plan ] && [ "$M" = KR ]; then
+            # 새 점수 방식 시험: 추천기록은 임시 사본만 쓰고 드라이브에 올리지 않음. 로그에는 제목·성적 표만(종목·가격 안 찍음).
+            rclone copy "seed:seed자료/12_퀀트" q --include "추천기록_$M.csv" || true
+            cp "q/추천기록_$M.csv" /tmp/log.csv 2>/dev/null || true
+            python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --log /tmp/log.csv --out /tmp/plan.md \
+              --info "q/종목정보_$M.csv" --fin fin --idx q/idx.csv
+            grep -E '^## |^> |^점수 =|^\| (기간|연 환산|회당|초과|최악|최근 1년)' /tmp/plan.md
           fi

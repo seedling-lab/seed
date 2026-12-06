@@ -132,7 +132,20 @@ jobs:
             python3 -m seed.quant info "$M" --status info/상태.csv $LST --panel "q/패널_$M.parquet" --out "q/종목정보_$M.csv"
             python3 -m seed.quant check "$M" --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" --out "q/입력점검_$M.txt"
           ) || echo "::warning::종목정보·입력 점검 실패 — 분석은 계속"
-          python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log "q/추천기록_$M.csv" --out "q/최신_${K}_수치.md"
+          # 12-06 사용자 결정(POSTBOX 000004): 국내 점수 = 복합안2 + 야간 수익률 상위 10% 빼기. 재무·업종지수는 q 밖(fin, info)에 받음(q 는 통째로 올라감).
+          # 못 받으면 analyze 가 예전 방식으로 내고 보고서에 이유를 적음.
+          PLAN=""
+          if [ "$M" = KR ]; then
+            mkdir -p fin
+            rclone copy "$S/04_재무/KR" fin --transfers 16 --checkers 16 2>&1 | tail -1 || true
+            for YY in $Y $((Y-1)); do
+              X=$(rclone lsf "$S/05_시장/지수/$YY" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1)
+              if [ -n "$X" ]; then rclone copyto "$S/05_시장/지수/$YY/$X" info/idx.csv && break; fi
+            done
+            echo "재무 파일 $(ls fin | wc -l)개 · 업종지수 $([ -f info/idx.csv ] && echo 있음 || echo 없음)"
+            PLAN="--info q/종목정보_$M.csv --fin fin --idx info/idx.csv"
+          fi
+          python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log "q/추천기록_$M.csv" --out "q/최신_${K}_수치.md" $PLAN
           mkdir -p q/날짜 && cp "q/최신_${K}_수치.md" "q/날짜/${D}_${K}_수치.md"
           rclone copy q "$Q" -v 2>&1 | grep -E 'Copied|ERROR' || true
       - name: 수집일지 쓰기·점검 (경고·실패면 이 단계가 실패 → 메일)

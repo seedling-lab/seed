@@ -373,6 +373,63 @@ def walk_forward(f, U, fwd, E):
     return pd.DataFrame(rows, columns=["date", "top", "all", "keys"]).set_index("date")
 
 
+# ───────── 국내 점수 새 방식(12-06 사용자 결정, POSTBOX 000004) ─────────
+# 복합안2 = (52주 고점+F06) / (F17+F19) 2축 균등 + F18 20%(그날 값 50개 이상일 때만), 그 뒤 야간 수익률(F10) 맨 위 10% 는 고르지 않음.
+# 신호 구성은 과거 결과를 보고 정한 고정 방식(앞날 안 보는 자동 선택이 아님). 자료가 없거나 계산이 실패하면 예전 방식으로 돌아간다.
+PLAN_AXES = [["hi52", "fip"], ["cfo_ev", "f_score"]]
+PLAN_W = 0.2
+PLAN_NAME = "국내 복합안2 — 52주 고점+F06 / F17+F19, F18 20% · 야간 수익률 상위 10% 제외"
+
+
+def kr_plan_inputs(df, C, info_path, fin_dir, idx_path):
+    """새 방식에 필요한 신호(F06·F10·F17·F18·F19). → (dict, '') 또는 (None, 이유)."""
+    if not (info_path and os.path.exists(info_path)):
+        return None, "종목정보 없음"
+    if not (fin_dir and os.path.isdir(fin_dir)):
+        return None, "재무 자료 없음"
+    from .finfactors import fin_codes_from_index, fin_factors, load_fin_long, pit_wide
+    from .newfactors import new_factors
+    codes = fin_codes_from_index(idx_path)
+    if not codes:
+        return None, "업종지수 파일 없음(금융업 제외 불가)"
+    info = load_info(info_path)
+    Cc, V, R, O, IND, IDXR, MCAP, _ = candidate_inputs(df, info)
+    if O is None or IND is None:
+        return None, "시가·업종 자료 없음"
+    nf = new_factors(Cc, V, R, O, IND, IDXR)
+    P = pit_wide(load_fin_long(fin_dir, Cc.columns), Cc.index, lag_q=45, lag_y=90)
+    ff = fin_factors(P, Cc, MCAP, IND, codes)
+    is_fin = IND.reindex(Cc.columns).isin(codes).to_numpy()
+    ff["sue"] = ff["sue"].loc[:, ~is_fin].reindex(columns=Cc.columns)      # 금융업은 F17·F19 처럼 F18 도 없음
+    g = {"fip": nf["fip"], "overnight_mom": nf["overnight_mom"],
+         "cfo_ev": ff["cfo_ev"], "f_score": ff["f_score"], "sue": ff["sue"]}
+    return {k: v.reindex_like(C) for k, v in g.items()}, ""
+
+
+def plan_score(f, U, d):
+    """→ (점수, 뺀 종목 집합). 점수는 0~1(축 순위 평균)."""
+    from .recheck import combo
+    sc = combo(f, U, d, PLAN_AXES, "sue", PLAN_W)
+    o = f["overnight_mom"].loc[d][U.loc[d]].dropna()
+    ex = set(o[o >= o.quantile(1 - TOP)].index) if len(o) >= 50 else set()
+    return sc.drop(index=[c for c in sc.index if c in ex]), ex
+
+
+def plan_history(f, U, fwd, dates):
+    """새 방식 과거 성적(walk_forward 와 같은 모양, 비용 COST 매회 차감)."""
+    rows = []
+    for d in dates:
+        sc, _ = plan_score(f, U, d)
+        r = fwd.loc[d][U.loc[d]].dropna()
+        sc = sc[sc.index.isin(r.index)]
+        if len(sc) < 50:
+            rows.append((d, np.nan, np.nan, ""))
+            continue
+        top = sc[sc >= sc.quantile(1 - TOP)].index
+        rows.append((d, r[top].mean() * 100 - COST, r.mean() * 100, ""))
+    return pd.DataFrame(rows, columns=["date", "top", "all", "keys"]).set_index("date")
+
+
 def sg(x, nd=1, pct=True):
     if x is None or not np.isfinite(x):
         return "—"
@@ -400,7 +457,7 @@ def track(log, C, market, today):
     return sorted(out, reverse=True)
 
 
-def holdings(log, C, sc, d, picks):
+def holdings(log, C, sc, d, picks, excluded=()):
     """보유 장부를 기록에서 되살린다. 진입=상위 20 첫 등장, 청산=20거래일 경과 또는 상위 20% 밖."""
     held = {}
     prior = log[log["date"] < d].copy()
@@ -420,7 +477,9 @@ def holdings(log, C, sc, d, picks):
     for c, ed in held.items():
         n = last - pos[ed] if ed in pos else H
         why = ""
-        if c not in sc.index:
+        if c in excluded:
+            why = "야간 수익률 상위 10%"
+        elif c not in sc.index:
             why = "유동성 탈락"
         elif n >= H:
             why = f"{H}거래일 경과"
@@ -434,7 +493,7 @@ def holdings(log, C, sc, d, picks):
     return new, exits, keep
 
 
-def analyze(market, panel, date, log_path, out_md, names=None):
+def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=None, idx=None):
     df = load_panel(panel)
     df = df[df["date"] >= START[market]]
     n = df.groupby("date")["code"].count().sort_index()
@@ -451,14 +510,33 @@ def analyze(market, panel, date, log_path, out_md, names=None):
         if np.isfinite(ts[best]) and ts[best] > 0:
             keys, weak = [best], True
     d = C.index[-1]
-    sc = score(f, U, d, keys).sort_values(ascending=False)
+    plan, why_not, excl = None, "", set()
+    if market == "KR":
+        try:
+            pf, why_not = kr_plan_inputs(df, C, info, fin, idx)
+            if pf is not None:
+                plan = {**f, **pf}
+        except Exception as e:  # 새 방식이 깨져도 보고서는 나가야 함
+            why_not = f"계산 실패({type(e).__name__})"
+    if plan is not None:
+        sc, excl = plan_score(plan, U, d)
+        sc = sc.sort_values(ascending=False)
+        wf = plan_history(plan, U, fwd, list(E.index))
+        keys, weak = ["hi52"], False
+    else:
+        sc = score(f, U, d, keys).sort_values(ascending=False)
     names = names or {}
     kn = "국내" if market == "KR" else "미국"
     L = [f"# {kn} 수치 보고 — 자료 {d}", ""]
     log = pd.read_csv(log_path, dtype={"code": str}) if log_path and os.path.exists(log_path) else pd.DataFrame(columns=["date", "code"])
 
     # 1. 오늘 순위
-    L += [f"## 1. 오늘 상위 {PICKS} (점수: {', '.join(NAME[k] for k in keys) or '쓸 신호 없음'}{' — 검증 기준 미달, 약한 신호' if weak else ''})", ""]
+    if plan is not None:
+        L += [f"## 1. 오늘 상위 {PICKS} (점수: {PLAN_NAME})", ""]
+    else:
+        L += [f"## 1. 오늘 상위 {PICKS} (점수: {', '.join(NAME[k] for k in keys) or '쓸 신호 없음'}{' — 검증 기준 미달, 약한 신호' if weak else ''})", ""]
+        if market == "KR" and why_not:
+            L += [f"> 국내 새 방식을 못 써서 예전 방식으로 냄: {why_not}", ""]
     picks = sc.head(PICKS)
     if len(picks):
         cols = ["순위", "종목", "코드", "종가", "5일", "20일", "12-1M", "52주고점比"] + (["외국인20", "기관20"] if market == "KR" else []) + ["점수"]
@@ -476,10 +554,13 @@ def analyze(market, panel, date, log_path, out_md, names=None):
         L.append("통과한 신호가 없어 순위 없음.")
     L += ["", f"유동성: 20일 평균 거래대금 ≥ {'10억원' if market == 'KR' else '1,000만 달러'}, 가격 ≥ {'1,000원' if market == 'KR' else '5달러'}. ",
           ("외국인20·기관20 = 20일 순매수금액 ÷ 20일 거래대금." if market == "KR" else ""), ""]
+    if plan is not None:
+        L += [f"점수 = 두 묶음 순위 평균(F18 실적 발표 20거래일 안이면 20% 섞음). 오늘 야간 수익률 상위 10% {len(excl)}종목은 후보에서 뺌. "
+              "신호 구성은 12-06 과거 검증 결과를 보고 정한 고정 방식.", ""]
 
 
     # 2. 진입 / 청산
-    new, exits, keep = holdings(log, C, sc, d, sc.head(PICKS))
+    new, exits, keep = holdings(log, C, sc, d, sc.head(PICKS), excl)
     dec = 0 if market == "KR" else 2
     L += [f"## 2. 신규 진입 / 청산 — 진입=상위 {PICKS} 첫 등장, 청산={H}거래일 경과 또는 상위 20% 밖", ""]
     L += [f"보유 유지 {len(keep)} · 신규 진입 {len(new)} · 청산 {len(exits)}", ""]
@@ -511,7 +592,9 @@ def analyze(market, panel, date, log_path, out_md, names=None):
         cum_t, cum_a = (1 + w["top"] / 100).prod(), (1 + w["all"] / 100).prod()
         yrs = len(w) * H / 250
         s = stats(exc / 100)
-        L += [f"## 4. 복합 점수 성적 — 앞날 안 보고 그때그때 신호 선택, 비용 {COST}% 차감", "",
+        title = (f"## 4. 복합 점수 성적 — 새 방식(고정, 과거 결과를 보고 정함 → 실제는 이보다 낮을 수 있음), 비용 {COST}% 차감"
+                 if plan is not None else f"## 4. 복합 점수 성적 — 앞날 안 보고 그때그때 신호 선택, 비용 {COST}% 차감")
+        L += [title, "",
               "| 항목 | 복합 상위 10% | 전체 평균 |", "|---|---|---|",
               f"| 기간 | {w.index[0]}~{w.index[-1]} ({len(w)}회) | |",
               f"| 연 환산 | {sg((cum_t ** (1 / yrs) - 1) * 100)} | {sg((cum_a ** (1 / yrs) - 1) * 100)} |",
@@ -544,7 +627,8 @@ def analyze(market, panel, date, log_path, out_md, names=None):
         log.to_csv(log_path, index=False)
     with open(out_md, "w", encoding="utf-8") as fh:
         fh.write("\n".join(L) + "\n")
-    print(f"분석 {market}: 자료 {d} · 신호 {keys} · 상위 {len(picks)}")
+    print(f"분석 {market}: 자료 {d} · {'새 방식' if plan is not None else '신호 ' + str(keys)} · 상위 {len(picks)}"
+          + (f" · 새 방식 못 씀: {why_not}" if market == "KR" and plan is None and why_not else ""))
     return "\n".join(L)
 
 
@@ -569,6 +653,8 @@ def main(argv=None):
     ap.add_argument("--status", default="")
     ap.add_argument("--list", default="")
     ap.add_argument("--info", default="")
+    ap.add_argument("--fin", default="")
+    ap.add_argument("--idx", default="")
     a = ap.parse_args(argv)
     if a.mode == "build":
         keep = None
@@ -586,7 +672,7 @@ def main(argv=None):
         print(text)
         open(a.out, "w", encoding="utf-8").write(text + "\n")
     else:
-        analyze(a.market, a.panel, a.date, a.log, a.out, names_of(a.market))
+        analyze(a.market, a.panel, a.date, a.log, a.out, names_of(a.market), a.info or None, a.fin or None, a.idx or None)
     return 0
 
 

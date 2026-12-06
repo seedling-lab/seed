@@ -62,7 +62,8 @@ def test_symbols_file():
     assert s[:3] == ["SOXL", "SOXS", "SOXX"] and "QQQ" in s and len(s) == len(set(s))
 
 
-def test_error_keeps_resume_key(tmp_path):
+def test_error_keeps_resume_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(minutes, "RETRY_WAIT", 0)
     class Boom(Fake):
         def request(self, method, path, p):
             if self.calls >= 3:

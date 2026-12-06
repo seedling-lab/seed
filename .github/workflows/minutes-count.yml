@@ -1,0 +1,22 @@
+name: minutes-count
+# 드라이브 13_분봉 종목별 줄 수·날짜 수 세기(읽기만, 손으로)
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: "빈칸 = 전부 · 예: AMZN"
+        default: ""
+permissions:
+  contents: read
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          rclone copy "seed:seed자료/13_분봉/US" m/US --transfers 8 --include "*_1분봉.csv"
+          python3 tools/minutes_count.py m "${{ inputs.symbols }}"

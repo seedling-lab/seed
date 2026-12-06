@@ -28,9 +28,7 @@ def main():
     m = re.search(r"20\d{6}", k)
     if m:
         import datetime as dt
-        days = [dt.date(2025, 1, 1) + dt.timedelta(days=7 * i) for i in range(0, 99)]
-        days = [x for x in days if x < dt.date(2026, 12, 1)]
-        tg = ["20260904", "20260604", "20260304", "20251204"] + [x.strftime("%Y%m%d") for x in days]
+        tg = ["20251201", "20251202", "20251203", "20251204", "20251205", "20251208", "20251209", "20251210", "20251211", "20251212"]
         for tgt in tg:
             k2 = k.replace(m.group(0), tgt, 1)
             try:

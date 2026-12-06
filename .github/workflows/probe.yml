@@ -18,4 +18,4 @@ jobs:
       - env:
           MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
           MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
-        run: python3 -m seed.probe${{ inputs.what == 'minutes' && '_minutes' || inputs.what == 'deep' && '_deep' || '' }}
+        run: python3 -m seed.probe${{ inputs.what == 'minutes' && '_minutes' || inputs.what == 'deep' && '_deep' || inputs.what == 'key' && '_key' || '' }}

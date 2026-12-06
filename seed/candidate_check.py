@@ -1,5 +1,6 @@
 """신규 후보 신호 F01~F19 검증 및 판정 보고서 생성."""
 
+import re
 import argparse
 from pathlib import Path
 
@@ -355,6 +356,8 @@ def run(market, panel, info, fin_dir=None, out_md=None):
     name_map = {}
     name_map.update(NAME_NEW)
     name_map.update(NAME_FIN)
+    # 이름표 앞의 'F01 ' 같은 번호는 코드 칸에 따로 나오므로 겹치지 않게 뗀다
+    name_map = {k: re.sub(r"^F\d+\s+", "", v) for k, v in name_map.items()}
 
     expected_keys = list(NEW_KEYS) + (list(FIN_KEYS) if mkt == "KR" else [])
     extra_keys = [k for k in f.keys() if k not in expected_keys]

@@ -119,6 +119,19 @@ jobs:
           rclone copy "$Q" q --include "패널_$M.parquet" --include "추천기록_$M.csv" || true
           [ -f "q/패널_$M.parquet" ] || { echo "패널 없음 — 건너뜀"; exit 0; }
           python3 -m seed.quant update "$M" --panel "q/패널_$M.parquet"
+          # 종목정보(업종·상장주식수) 매일 갱신 — quant.yml 과 같은 방식, 실패해도 분석은 계속
+          S="seed:seed자료"; Y=$(TZ=Asia/Seoul date +%Y); mkdir -p info
+          (
+            F=$( (rclone lsf "$S/01_그날상태/$M/$((Y-1))"; rclone lsf "$S/01_그날상태/$M/$Y") 2>/dev/null | grep "_${K}_상태.csv$" | sort | tail -1)
+            [ -n "$F" ] && rclone copyto "$S/01_그날상태/$M/${F:0:4}/$F" info/상태.csv
+            LST=""
+            if [ "$M" = KR ]; then
+              G=$( (rclone lsf "$S/06_종목목록/$M/$((Y-1))"; rclone lsf "$S/06_종목목록/$M/$Y") 2>/dev/null | grep "_${K}_종목목록.csv$" | sort | tail -1)
+              [ -n "$G" ] && rclone copyto "$S/06_종목목록/$M/${G:0:4}/$G" info/목록.csv && LST="--list info/목록.csv"
+            fi
+            python3 -m seed.quant info "$M" --status info/상태.csv $LST --panel "q/패널_$M.parquet" --out "q/종목정보_$M.csv"
+            python3 -m seed.quant check "$M" --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" --out "q/입력점검_$M.txt"
+          ) || echo "::warning::종목정보·입력 점검 실패 — 분석은 계속"
           python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log "q/추천기록_$M.csv" --out "q/최신_${K}_수치.md"
           mkdir -p q/날짜 && cp "q/최신_${K}_수치.md" "q/날짜/${D}_${K}_수치.md"
           rclone copy q "$Q" -v 2>&1 | grep -E 'Copied|ERROR' || true

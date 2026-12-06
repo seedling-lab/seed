@@ -1,6 +1,7 @@
 name: candidate
 # 신규 후보 신호(F01~F19) 검증. 손으로 돌림: 12_퀀트 패널·종목정보(+KR 재무)를 받아 판정 보고서를 12_퀀트/신규후보검증_{KR|US}.md 로 올린다.
 # what=recheck|both 면 재검증(뒤집기·3분할·10분위·체결 지연·유동성·회전율·상관·복합안)을 12_퀀트/재검증_{KR|US}.md 로 올린다.
+# what=compare 면 국내 복합안1·안2 비교와 맨 위 10% 빼기 시험을 12_퀀트/복합비교_KR.md 로 올린다(POSTBOX 000004).
 # 주문·메리츠 호출 없음. 시세·종목 코드는 보고서에 쓰지 않는다.
 on:
   workflow_dispatch:
@@ -9,7 +10,7 @@ on:
         description: "KR / US / both"
         default: both
       what:
-        description: "check / recheck / both"
+        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험)"
         default: both
 permissions:
   contents: read
@@ -53,13 +54,18 @@ jobs:
             done
           fi
           W="${{ inputs.what }}"
-          if [ "$W" != recheck ]; then
+          if [ "$W" = check ] || [ "$W" = both ]; then
             python3 -m seed.candidate_check "$M" --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" $FIN $IDX --out "q/신규후보검증_$M.md"
             sed -n 1,60p "q/신규후보검증_$M.md"
             rclone copyto "q/신규후보검증_$M.md" "seed:seed자료/12_퀀트/신규후보검증_$M.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
           fi
-          if [ "$W" != check ]; then
+          if [ "$W" = recheck ] || [ "$W" = both ]; then
             python3 -m seed.recheck "$M" --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" $FIN $IDX --out "q/재검증_$M.md"
             cat "q/재검증_$M.md"
             rclone copyto "q/재검증_$M.md" "seed:seed자료/12_퀀트/재검증_$M.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
+          fi
+          if [ "$W" = compare ] && [ "$M" = KR ]; then
+            python3 -m seed.compare --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" $FIN $IDX --out "q/복합비교_$M.md"
+            cat "q/복합비교_$M.md"
+            rclone copyto "q/복합비교_$M.md" "seed:seed자료/12_퀀트/복합비교_$M.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
           fi

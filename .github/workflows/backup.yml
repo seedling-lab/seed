@@ -1,0 +1,36 @@
+name: backup
+# 코드 백업: 저장소 전체(고친 기록 포함)를 파일 하나(git bundle)로 만들어 드라이브 99_코드백업 에 올린다.
+# 매주 일요일 한국 시각 10:00 (01:00 UTC) — 메리츠 토큰을 쓰지 않는 한가한 시간. 최근 4개만 남긴다.
+on:
+  schedule:
+    - cron: "0 1 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 묶음 만들기
+        run: |
+          D=$(TZ=Asia/Seoul date +%F)
+          git bundle create "seed_$D.bundle" --all
+          git bundle verify "seed_$D.bundle"
+          ls -l "seed_$D.bundle"
+      - name: 드라이브에 올리고 오래된 것 정리
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          B="seed:seed자료/99_코드백업"
+          rclone copy ./ "$B" --include "seed_*.bundle" --stats-one-line -v 2>&1 | tail -2
+          rclone lsf "$B" --include "seed_*.bundle" | sort > /tmp/list.txt
+          cat /tmp/list.txt
+          [ "$(wc -l < /tmp/list.txt)" -ge 1 ] || { echo "올라간 파일이 없음"; exit 1; }
+          head -n -4 /tmp/list.txt | while read -r f; do rclone deletefile "$B/$f" && echo "지움 $f"; done

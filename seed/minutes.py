@@ -93,7 +93,7 @@ class Sink:
         self.buf = []
 
 
-def walk(client, base, key, sink, stop, deadline, max_pages):
+def walk(client, base, key, sink, stop, deadline, max_pages, st=None):
     """key 부터 과거로 쪽을 넘긴다. 돌려줌: (이유 end|stop|budget, 다음 열쇠, 쪽수)"""
     p = dict(base, tr_cont="1", tr_cont_key=key) if key else dict(base)
     pages = 0
@@ -103,6 +103,8 @@ def walk(client, base, key, sink, stop, deadline, max_pages):
         pages += 1
         sink.add(page)
         nk = d.get("tr_cont_key", "")
+        if st is not None and nk and str(d.get("tr_cont", "0")) == "1":
+            st["key"] = nk
         if str(d.get("tr_cont", "0")) != "1" or not nk:
             return "end", "", pages
         if stop and page and stop(page):
@@ -129,7 +131,7 @@ def run_symbol(client, sym, exch, st, out, deadline, max_pages=0, pull=pull_rclo
             if sink.hi and why != "budget":
                 st["newest"] = max(prev, sink.hi)
         if not st.get("full") and time.time() < deadline:  # 2) 먼 과거로
-            why, nk, n = walk(client, base, st.get("key", ""), sink, None, deadline, max_pages)
+            why, nk, n = walk(client, base, st.get("key", ""), sink, None, deadline, max_pages, st)
             pages += n
             st["full"], st["key"] = (why == "end"), nk
             how.append("끝까지 받음" if why == "end" else "이어받기 열쇠 저장")
@@ -137,6 +139,8 @@ def run_symbol(client, sym, exch, st, out, deadline, max_pages=0, pull=pull_rclo
                 st["newest"] = sink.hi
     finally:
         sink.flush()
+        if sink.hi and not st.get("newest"):
+            st["newest"] = sink.hi
     if sink.lo:
         st["oldest"] = min(st.get("oldest") or sink.lo, sink.lo)
     return (f"{sym}({exch}): 줄 {sink.n} · 쪽 {pages} · 이번 {sink.lo or '-'}~{sink.hi or '-'} · "
@@ -192,7 +196,7 @@ def main(argv=None):
         try:
             line = run_symbol(c, sym, exch[sym], st, a.out, deadline, a.max_pages)
         except (MeritzError, TransportError) as e:
-            bad.append(sym)
+            bad.append(sym)  # st 에는 받은 데까지의 열쇠가 남아 있어 다음 실행이 거기서 이어받는다
             line = f"{sym}: 오류 {getattr(e, 'code', type(e).__name__)} (받은 데까지는 저장)"
         with lock:
             state[sym] = st

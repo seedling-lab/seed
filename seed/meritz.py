@@ -58,6 +58,7 @@ class Meritz:
         self._lock = threading.Lock()
         self.rate_limited = 0
         self.calls = 0
+        self._tlock = threading.Lock()
         self.issues = 0          # 이 실행에서 토큰을 새로 받은 횟수(다른 곳에서 같은 키로 토큰을 받으면 늘 수 있음)
 
     # ---- 토큰 ----
@@ -105,12 +106,13 @@ class Meritz:
             self.sleep(slot - now)
 
     def request(self, method, path, params=None, body=None, *, ok=("0000",), retries=3):
-        refreshed = False
+        refreshed = 0
+        mine = False  # 이 호출이 직접 토큰을 새로 받았는지
         attempt = 0
         while True:
             attempt += 1
             headers = {"content-type": "application/json; charset=utf-8",
-                       "authorization": "Bearer " + self.token(), "mac_address": self.mac}
+                       "authorization": "Bearer " + (used := self.token()), "mac_address": self.mac}
             url = self.host + path
             if params:
                 url += "?" + urllib.parse.urlencode(params)
@@ -133,9 +135,14 @@ class Meritz:
                     self._last_call = max(self._last_call, self.clock()) + 0.3 * attempt
                     self.rate_limited += 1
                 continue
-            if code in TOKEN_CODES and not refreshed:
-                refreshed = True
-                self.token(force=True)
+            if code in TOKEN_CODES and refreshed < 3:
+                refreshed += 1
+                with self._tlock:  # 여러 스레드가 동시에 만료를 만나도 토큰은 한 번만 새로 받는다(12-07 AMZN 사고)
+                    if (self._token or {}).get("access_token") in (None, used):
+                        if mine:
+                            raise MeritzError(code, str(data.get("rsp_msg", ""))[:80], path)
+                        self.token(force=True)
+                        mine = True
                 continue
             raise MeritzError(code or f"HTTP{status}", str(data.get("rsp_msg", ""))[:80], path)
 

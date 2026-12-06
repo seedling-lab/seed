@@ -60,3 +60,18 @@ def test_budget_then_resume(tmp_path):
 def test_symbols_file():
     s = minutes.read_symbols()
     assert s[:3] == ["SOXL", "SOXS", "SOXX"] and "QQQ" in s and len(s) == len(set(s))
+
+
+def test_error_keeps_resume_key(tmp_path):
+    class Boom(Fake):
+        def request(self, method, path, p):
+            if self.calls >= 3:
+                raise minutes.TransportError("x")
+            return super().request(method, path, p)
+
+    st = {}
+    try:
+        minutes.run_symbol(Boom(["20260226", "20260227"]), "AMZN", "OQ", st, str(tmp_path), time.time() + 99, pull=nopull)
+    except minutes.TransportError:
+        pass
+    assert st["key"] == "120" and st["newest"] == "20260227" and not st.get("full")

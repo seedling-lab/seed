@@ -94,3 +94,32 @@ class MeritzTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_token_expiry_refreshes_once_for_threads():
+    import threading
+    from seed.meritz import Meritz
+
+    state = {"valid": "A", "n": 0}
+
+    def http(method, url, headers, body):
+        if "/oauth2/token" in url:
+            state["n"] += 1
+            state["valid"] = f"T{state['n']}"
+            return 200, {"access_token": state["valid"], "expires_in": 86400}
+        if headers["authorization"] == "Bearer " + state["valid"]:
+            return 200, {"rsp_cd": "0000", "data": []}
+        return 200, {"rsp_cd": "EGW00123", "rsp_msg": "expired"}
+
+    c = Meritz("k", "s", "123456789012", http=http, min_interval=0, sleep=lambda s: None)
+    c.token()
+    state["valid"] = "ZZ"  # 서버가 토큰을 무효로 만듦
+    out = []
+
+    def go():
+        out.append(c.request("GET", "/x", {}))
+
+    ts = [threading.Thread(target=go) for _ in range(5)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(out) == 5 and state["n"] == 2  # 처음 1번 + 만료 뒤 1번

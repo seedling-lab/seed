@@ -171,7 +171,7 @@ def report(prow, on, offd, diff, n_od, ex_rows, bases, dates, notes):
     L += ["", "## 2. 맨 위 10% 빼기 시험 (시험만, 점수·보고서 반영 안 함)", "",
           "- 방법: 고르기 전에 그 신호 맨 위 10% 종목을 후보에서 뺀 뒤 상위 10%를 고름. 비교 기준(전체 평균)은 빼지 않은 그대로.",
           "- 마지막 열 = 빼기 전보다 비용 0.3% 뒤 성적이 얼마나 달라졌나(+면 빼기가 도움).", "",
-          HEAD[0][:-1] + " 빼기 효과 |", HEAD[1] + "---:|"]
+          HEAD[0] + " 빼기 효과 |", HEAD[1] + "---:|"]
     for b in bases:
         L.append(_row(f"**{b} (빼기 없음)**", prow[b]))
         for (k, bb), r in ex_rows.items():

@@ -28,6 +28,7 @@ PATH = "/market/v1/overseas/candles/minutes"
 HERE = os.path.dirname(__file__)
 REMOTE = "seed:seed자료/13_분봉"
 FLUSH_ROWS = 20000
+RETRY_WAIT = 30
 
 
 def read_symbols(path=None):
@@ -98,7 +99,14 @@ def walk(client, base, key, sink, stop, deadline, max_pages, st=None):
     p = dict(base, tr_cont="1", tr_cont_key=key) if key else dict(base)
     pages = 0
     while True:
-        d = client.request("GET", PATH, p)
+        for tries in range(6):  # 연결이 잠깐 끊기면 30초씩 쉬며 같은 쪽을 다시(12-07 AMZN 사고)
+            try:
+                d = client.request("GET", PATH, p)
+                break
+            except TransportError:
+                if tries == 5:
+                    raise
+                time.sleep(RETRY_WAIT)
         page = d.get("data") or []
         pages += 1
         sink.add(page)

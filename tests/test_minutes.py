@@ -75,3 +75,18 @@ def test_error_keeps_resume_key(tmp_path):
     except minutes.TransportError:
         pass
     assert st["key"] == "120" and st["newest"] == "20260227" and not st.get("full")
+
+
+def test_transport_hiccup_retried(tmp_path, monkeypatch):
+    monkeypatch.setattr(minutes, "RETRY_WAIT", 0)
+
+    class Flaky(Fake):
+        def request(self, method, path, p):
+            self.n = getattr(self, "n", 0) + 1
+            if self.n in (2, 3):
+                raise minutes.TransportError("x")
+            return super().request(method, path, p)
+
+    st = {}
+    minutes.run_symbol(Flaky(["20260226", "20260227"]), "AMZN", "OQ", st, str(tmp_path), time.time() + 99, pull=nopull)
+    assert st["full"] and st["oldest"] == "20260226"

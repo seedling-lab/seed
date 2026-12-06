@@ -110,7 +110,33 @@ def decide(now, rows, today_files, tomorrow_files, active):
                            for r in rows)
             if t >= send_at + 15 and "발송완료" not in names and not sent_log:
                 out.append(("report.yml", {"mode": "send", "date": day}))
+        # 12-06: 수치만 보고 체제에선 날짜 폴더에 준비 문서가 없어 위 길로는 발송을 못 챙긴다(12-05 토: 예약이 6시간 늦게 돌았는데
+        # guard 가 두 번 보고도 지나침). 폴더가 아니라 수집일지로 '오늘 보냈나'를 본다.
+        elif t < 12 * 60 and t >= send_at + 15 and not any(w == "report.yml" for w, _ in out):
+            if send_rescue_needed(rows, day, today_files, wd, "daily.yml" in active):
+                out.append(("report.yml", {"mode": "send", "date": day}))
     return out
+
+
+def send_rescue_needed(rows, day, today_files, wd, daily_busy):
+    """오늘 보고서를 아직 안 보냈고, 다시 걸어도 되는 상태인가"""
+    if "발송완료" in " ".join(today_files):
+        return False
+    mine = [r for r in rows if (r.get("시각") or "")[:10] == day]
+    # 이미 보냈음(정상)
+    if any(r.get("작업") in ("매일보고서", "주간보고서") and (r.get("결과") or "").startswith("정상") for r in mine):
+        return False
+    # 07시 전 예약 실행이 남긴 '건너뜀' 줄은 시도로 안 침. 나머지 발송 줄: 실패는 두 번까지, 그 밖(이미 보냄·휴장 건너뜀)은 더 걸지 않음
+    tries = [r for r in mine if r.get("작업") == "보고서발송" and "07시 전" not in (r.get("내용") or "")]
+    if any(not (r.get("결과") or "").startswith("실패") for r in tries):
+        return False
+    if sum((r.get("결과") or "").startswith("실패") for r in tries) >= 2:
+        return False
+    # 화~토는 미국 수집이 끝난 뒤에만(안 끝났으면 수집 구조가 먼저 걸림)
+    if 1 <= wd <= 5:
+        if daily_busy or not attempts(rows, "매일", "US", day)[0]:
+            return False
+    return True
 
 
 def main(argv=None):

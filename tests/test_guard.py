@@ -78,3 +78,34 @@ def test_merge_rescue_times():
     assert ("report.yml", {"mode": "merge", "date": "2026-12-02"}) in g.decide(T("2026-12-02T07:50"), us, ["벼리_분석"], [], set())
     assert g.decide(T("2026-12-02T07:44"), us, ["벼리_분석"], [], set()) == []
     assert ("report.yml", {"mode": "merge", "date": "2026-12-05"}) in g.decide(T("2026-12-05T08:15"), us, ["벼리_분석"], [], set())
+
+
+def test_send_rescue_without_prep_docs():
+    """12-06: 수치만 체제(날짜 폴더 비어 있음)에서도 토요일 아침 발송을 챙긴다"""
+    us = [row("2026-12-05 06:40:00", "매일", "US", "정상")]
+    todo = g.decide(T("2026-12-05T09:30"), us, [], [], set())
+    assert ("report.yml", {"mode": "send", "date": "2026-12-05"}) in todo
+    # 시각 전이면 안 건다(토 08:59+15)
+    assert all(w != "report.yml" for w, _ in g.decide(T("2026-12-05T09:00"), us, [], [], set()))
+    # 이미 보냈으면(정상 줄) 안 건다
+    sent = us + [{"시각": "2026-12-05 08:59:50", "작업": "주간보고서", "시장": "", "결과": "정상", "내용": ""}]
+    assert all(w != "report.yml" for w, _ in g.decide(T("2026-12-05T09:30"), sent, [], [], set()))
+    # 미국 수집이 안 끝났으면 보내지 않음(수집이 먼저 걸림)
+    todo = g.decide(T("2026-12-05T09:30"), [], [], [], set())
+    assert all(w != "report.yml" for w, _ in todo) and ("daily.yml", {"market": "US", "limit": "0"}) in todo
+    # 휴장 건너뜀·이미 보냄 줄이 있으면 되풀이하지 않음, 07시 전 건너뜀은 시도로 안 침
+    skip = us + [{"시각": "2026-12-05 09:05:00", "작업": "보고서발송", "시장": "", "결과": "건너뜀", "내용": "휴장"}]
+    assert all(w != "report.yml" for w, _ in g.decide(T("2026-12-05T09:30"), skip, [], [], set()))
+    early = us + [{"시각": "2026-12-05 03:18:00", "작업": "보고서발송", "시장": "", "결과": "건너뜀", "내용": "07시 전 예약 실행"}]
+    assert ("report.yml", {"mode": "send", "date": "2026-12-05"}) in g.decide(T("2026-12-05T09:30"), early, [], [], set())
+    # 실패가 두 번이면 멈춤
+    fails = us + [{"시각": f"2026-12-05 09:{m}:00", "작업": "보고서발송", "시장": "", "결과": "실패", "내용": ""} for m in ("16", "31")]
+    assert all(w != "report.yml" for w, _ in g.decide(T("2026-12-05T09:45"), fails, [], [], set()))
+    # 일요일·정오 이후는 안 건다
+    assert g.decide(T("2026-12-06T09:30"), [], [], [], set()) == []
+    assert all(w != "report.yml" for w, _ in g.decide(T("2026-12-05T12:30"), us, [], [], set()))
+
+
+def test_send_rescue_monday_no_us_needed():
+    """월요일은 미국 수집이 없어도(뉴욕 일요일 휴장) 평일 발송 시각 뒤 챙긴다"""
+    assert ("report.yml", {"mode": "send", "date": "2026-12-07"}) in g.decide(T("2026-12-07T08:45"), [], [], [], set())

@@ -1,0 +1,62 @@
+name: minutes
+# 미국 1분봉 모으기(종목 목록 seed/data/minute_symbols.txt). 처음 받는 종목은 받을 수 있는 가장 먼 날까지,
+# 이미 받은 종목은 최근 빠진 날만. 시간 제한에 닿으면 열쇠를 저장하고 다음 실행이 이어 받는다.
+on:
+  schedule:
+    - cron: "30 2 * * 2-6"   # 한국 11:30 화~토 (미국 장·애프터 마감 뒤)
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: "빈칸 = 목록 파일 전부 · 예: SOXL,NVDA"
+        default: ""
+      pages:
+        description: "종목당 쪽 수 제한(0 = 끝까지). 0이 아니면 드라이브에 안 올림(시험)"
+        default: "0"
+      budget:
+        description: "최대 분(넘으면 열쇠 저장하고 멈춤)"
+        default: "300"
+permissions:
+  contents: read
+concurrency:
+  group: meritz
+  cancel-in-progress: false
+jobs:
+  minutes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 진행 기록 받기
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          if rclone lsf "seed:seed자료/13_분봉/_진행/" 2>/dev/null | grep -qx '분봉_v1.json'; then
+            rclone copyto "seed:seed자료/13_분봉/_진행/분봉_v1.json" minutes_state.json
+          else
+            echo '{}' > minutes_state.json
+          fi
+          echo "기록 $(wc -c < minutes_state.json)바이트"
+      - name: 받기
+        env:
+          MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
+          MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
+          MIN_PULL: "1"
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          P="${{ inputs.pages }}"; B="${{ inputs.budget }}"; S="${{ inputs.symbols }}"
+          python3 -m seed.minutes --out out --state minutes_state.json --budget "${B:-300}" --max-pages "${P:-0}" ${S:+--symbols $S}
+      - name: 올리기
+        if: always()
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          [ "${{ inputs.pages }}" = "0" ] || [ -z "${{ inputs.pages }}" ] || { echo "시험 — 올리지 않음"; find out -name '*.csv' -exec sh -c 'echo "$1 $(wc -l < "$1")줄"' _ {} \; ; exit 0; }
+          [ -d out/13_분봉 ] || { echo "받은 것 없음"; exit 0; }
+          tools/rclone_setup.sh
+          rclone copy out/13_분봉 seed:seed자료/13_분봉 --transfers 4 --stats-one-line 2>&1 | tail -1
+          rclone copyto minutes_state.json "seed:seed자료/13_분봉/_진행/분봉_v1.json"
+          echo "올림 · $(cat MIN_RESULT 2>/dev/null)"

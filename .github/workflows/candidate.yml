@@ -77,3 +77,8 @@ jobs:
               --info "q/종목정보_$M.csv" --fin fin --idx q/idx.csv
             grep -E '^## |^> |^점수 =|^\| (기간|연 환산|회당|초과|최악|최근 1년)' /tmp/plan.md
           fi
+          if [ "$W" = compare ] && [ "$M" = US ]; then
+            python3 -m seed.compare --market US --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" --out "q/빼기시험_$M.md"
+            cat "q/빼기시험_$M.md"
+            rclone copyto "q/빼기시험_$M.md" "seed:seed자료/12_퀀트/빼기시험_$M.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
+          fi

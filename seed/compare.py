@@ -138,6 +138,54 @@ def run(panel, info, fin_dir=None, idx=None, out_md=None):
     return {"plans": prow, "excl": ex_rows, "overlay_days": len(od), "md": md}
 
 
+US_EXCL = ["indmom", "max_ret", "skew60", "overnight_mom"]            # F02·F04·F09·F10 (미국에서 t 가 음수였던 4개)
+US_BASES = {"현재: 12-1 모멘텀": [["mom"]], "12-1 모멘텀+F07 (1축)": [["mom", "ind_adj_mom"]]}
+
+
+def run_us(panel, info, out_md=None):
+    """미국 맨 위 10% 빼기 시험(POSTBOX 000005). 미국은 t 가 크게 음수인 신호가 없어(−1.2 이상) 기대가 작은 시험."""
+    df = load_panel(panel)
+    info_df = load_info(info)
+    C, V, R, O, IND, IDXR, MCAP, _ = candidate_inputs(df, info_df)
+    _, _, base_f, U, _ = factors(df, "US")
+    U = U.reindex_like(C).fillna(False)
+    Uhi = (U & (V.rolling(20, min_periods=15).mean() >= rc.LIQ_HI["US"])).fillna(False)
+    fwds = {"base": (C.shift(-H) / C - 1).replace([np.inf, -np.inf], np.nan),
+            "lag1": (C.shift(-(H + 1)) / C.shift(-1) - 1).replace([np.inf, -np.inf], np.nan)}
+    f = {k: v.reindex_like(C) for k, v in base_f.items()}
+    f.update(new_factors(C, V, R, O, IND, IDXR))
+    dates = rc.rebal_dates(C.index)
+    scores = {nm: pd.DataFrame({d: rc.combo(f, U, d, g) for d in dates}).T.reindex(columns=U.columns)
+              for nm, g in US_BASES.items()}
+    base_rows = {nm: evaluate(S, U, U, fwds, dates, Uhi) for nm, S in scores.items()}
+    ex_rows = {}
+    for k in US_EXCL:
+        if k not in f:
+            continue
+        M = top_mask(f[k], U, dates)
+        for nm, S in scores.items():
+            ex_rows[(k, nm)] = evaluate(S, U, U, fwds, dates, Uhi, mask=M)
+    from seed.recheck import label
+    L = ["# 미국 맨 위 10% 빼기 시험 — POSTBOX 000005", "",
+         f"- 기간: {dates[0]} ~ {dates[-1]} ({len(dates)}회, {H}거래일마다). 초과 = 상위 {TOP * 100:.0f}% 평균 − 유동성 통과 전체 평균(%/회)",
+         "- 빼기 대상 = 미국 검증에서 t 가 음수였던 F02·F04·F09·F10(모두 t −1.2 이상이라 우연과 구분하기 어려움). 시험만, 점수·보고서 반영 안 함.",
+         "- 마지막 열 = 빼기 전보다 비용 0.3% 뒤 성적이 얼마나 달라졌나(+면 빼기가 도움).", "",
+         HEAD[0] + " 빼기 효과 |", HEAD[1] + "---:|"]
+    for nm, r0 in base_rows.items():
+        L.append(_row(f"**{nm} (빼기 없음)**", r0))
+        for (k, b), r in ex_rows.items():
+            if b == nm:
+                L.append(_row(f"{nm} − {label(k)} 위10%", r, r0))
+    L += ["", "## 주의", "",
+          "- 빼기 대상·기준은 결과를 본 뒤 정한 것. 효과가 ±0.05%p 안쪽이면 우연과 구분하기 어려움.",
+          "- 현재 상장 종목 목록 기준(상장폐지 종목 없음, 생존 편향).", ""]
+    md = "\n".join(L)
+    if out_md:
+        Path(out_md).parent.mkdir(parents=True, exist_ok=True)
+        Path(out_md).write_text(md, encoding="utf-8")
+    return {"base": base_rows, "excl": ex_rows, "md": md}
+
+
 def _row(nm, r, base=None):
     th = " / ".join(rc.fmt(v) for v in r["thirds"])
     d = "" if base is None else f" | {rc.fmt(r['net0.3'][0] - base['net0.3'][0])}"
@@ -187,14 +235,18 @@ def report(prow, on, offd, diff, n_od, ex_rows, bases, dates, notes):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="국내 복합안 비교·빼기 시험")
+    p = argparse.ArgumentParser(description="복합안 비교·빼기 시험")
+    p.add_argument("--market", default="KR", type=str.upper, choices=["KR", "US"])
     p.add_argument("--panel", required=True)
     p.add_argument("--info", required=True)
     p.add_argument("--fin", default=None)
     p.add_argument("--idx", default=None)
     p.add_argument("--out", required=True)
     a = p.parse_args(argv)
-    run(a.panel, a.info, a.fin, a.idx, a.out)
+    if a.market == "US":
+        run_us(a.panel, a.info, a.out)
+    else:
+        run(a.panel, a.info, a.fin, a.idx, a.out)
 
 
 if __name__ == "__main__":

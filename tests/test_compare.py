@@ -31,3 +31,11 @@ def test_mask_only_shrinks_pick_universe():
     M = cp.top_mask(S, U, [0, 1, 2])
     ex1, _ = cp.run_pick(S, U & ~M, U, fwd, [0, 1, 2])
     assert (ex1 < ex0).all()      # 가장 좋은 10%를 빼면 성적이 내려가야 함(기준 평균은 그대로)
+
+
+def test_run_us(tmp_path):
+    panel, info = make(tmp_path, n_codes=120)
+    res = cp.run_us(str(panel), str(info), str(tmp_path / "u.md"))
+    assert "미국 맨 위 10% 빼기" in res["md"] and len(res["base"]) == 2
+    assert {"indmom", "max_ret"} <= {k for k, _ in res["excl"]}
+    assert all(np.isfinite(v["mean"]) for v in res["excl"].values())

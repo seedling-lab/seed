@@ -26,19 +26,34 @@ def main():
     print("첫 쪽 날짜:", dates, flush=True)
     # 열쇠 속 날짜(있다면)를 90일 전으로 바꿔 요청
     m = re.search(r"20\d{6}", k)
-    if m:
-        import datetime as dt
-        tg = ["20251201", "20251202", "20251203", "20251204", "20251205", "20251208", "20251209", "20251210", "20251211", "20251212"]
-        for tgt in tg:
-            k2 = k.replace(m.group(0), tgt, 1)
-            try:
-                d2 = c.request("GET", PATH, dict(base, tr_cont="1", tr_cont_key=k2))
-                r2 = d2.get("data") or []
-                ds = sorted({r.get("korea_date") for r in r2})
-                hs = sorted({r.get("korea_hour") for r in r2})
-                print(f"열쇠 날짜 {tgt}로 바꿈 → {len(r2)}건 · 날짜 {ds[:1]}~{ds[-1:]} · 시각 {hs[:1]}~{hs[-1:]}", flush=True)
-            except Exception as e:  # noqa: BLE001
-                print(f"열쇠 날짜 {tgt}로 바꿈 → 오류 {getattr(e, 'code', type(e).__name__)}", flush=True)
+    if not m:
+        return
+    import datetime as dt
+
+    def has(day):  # 그 날부터 평일 3일 중 하루라도 자료가 있으면 (날짜, 건수)
+        x, tried = day, 0
+        while tried < 3:
+            if x.weekday() < 5:
+                tried += 1
+                try:
+                    r = c.request("GET", PATH, dict(base, tr_cont="1", tr_cont_key=k.replace(m.group(0), x.strftime("%Y%m%d"), 1))).get("data") or []
+                except Exception:  # noqa: BLE001
+                    r = []
+                if r:
+                    return sorted({q.get("korea_date") for q in r})[0], len(r)
+            x += dt.timedelta(days=1)
+        return None
+
+    lo, hi = dt.date(2025, 12, 5), dt.date(2026, 3, 5)  # lo: 없음 확인, hi: 있음 확인
+    while (hi - lo).days > 1:
+        mid = lo + (hi - lo) / 2
+        h = has(mid)
+        print(f"  {mid} → {'있음 ' + str(h) if h else '없음'}", flush=True)
+        lo, hi = (lo, mid) if h else (mid, hi)
+    h = has(hi)
+    print(f"가장 먼 자료: 열쇠 날짜 {hi} 근처 · 첫 쪽 {h}", flush=True)
+    for lab, d in (("3개월 전", dt.date(2026, 9, 4)), ("6개월 전", dt.date(2026, 6, 4)), ("9개월 전", dt.date(2026, 3, 4))):
+        print(f"{lab}({d}) → {has(d)}", flush=True)
 
 
 if __name__ == "__main__":

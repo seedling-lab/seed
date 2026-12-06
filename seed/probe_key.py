@@ -27,13 +27,18 @@ def main():
     # 열쇠 속 날짜(있다면)를 90일 전으로 바꿔 요청
     m = re.search(r"20\d{6}", k)
     if m:
-        for tgt in ("20260905", "20260605", "20260305", "20251205"):
+        import datetime as dt
+        days = [dt.date(2025, 1, 1) + dt.timedelta(days=7 * i) for i in range(0, 99)]
+        days = [x for x in days if x < dt.date(2026, 12, 1)]
+        tg = ["20260904", "20260604", "20260304", "20251204"] + [x.strftime("%Y%m%d") for x in days]
+        for tgt in tg:
             k2 = k.replace(m.group(0), tgt, 1)
             try:
                 d2 = c.request("GET", PATH, dict(base, tr_cont="1", tr_cont_key=k2))
                 r2 = d2.get("data") or []
                 ds = sorted({r.get("korea_date") for r in r2})
-                print(f"열쇠 날짜 {tgt}로 바꿈 → {len(r2)}건 · 날짜 {ds[:1]}~{ds[-1:]}", flush=True)
+                hs = sorted({r.get("korea_hour") for r in r2})
+                print(f"열쇠 날짜 {tgt}로 바꿈 → {len(r2)}건 · 날짜 {ds[:1]}~{ds[-1:]} · 시각 {hs[:1]}~{hs[-1:]}", flush=True)
             except Exception as e:  # noqa: BLE001
                 print(f"열쇠 날짜 {tgt}로 바꿈 → 오류 {getattr(e, 'code', type(e).__name__)}", flush=True)
 

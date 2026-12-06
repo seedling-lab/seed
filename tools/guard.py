@@ -71,8 +71,8 @@ def decide(now, rows, today_files, tomorrow_files, active):
     t = hm(now)
     wd = d.weekday()  # 0=월
 
-    # 1) 국내 매일 수집: 평일 21:25 이후 ~ 23:59 (자정 넘으면 daily.py 가 날짜를 다음 날로 봐서 휴장 처리하므로 그 전에만)
-    if wd <= 4 and t >= 21 * 60 + 25 and "daily.yml" not in active:
+    # 1) 국내 매일 수집: 평일 20:45 이후 ~ 23:59 (12-07 정규 시작 20:10 → 35분 여유. 저녁 덩어리 20:00~22:30 안에서 끝나게) (자정 넘으면 daily.py 가 날짜를 다음 날로 봐서 휴장 처리하므로 그 전에만)
+    if wd <= 4 and t >= 20 * 60 + 45 and "daily.yml" not in active:
         done, fails = attempts(rows, "매일", "KR", day, KR_CLOSE)
         if not done and fails < 2:
             out.append(("daily.yml", {"market": "KR", "limit": "0"}))

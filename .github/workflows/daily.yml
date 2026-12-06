@@ -1,10 +1,11 @@
 name: daily
 # 매일 수집. 개인 PC가 꺼져 있어도 GitHub 이 받아 구글 드라이브 seed자료/ 에 올린다. 시세는 공개 저장소에 두지 않는다(드라이브에만).
-# 국내: 밤 9시(KST) = 12:00 UTC 월~금 / 미국: 아침 6시 20분(KST) = 21:20 UTC 월~금(뉴욕 월~금 장 마감 뒤)
+# 국내: 저녁 8시 10분(KST) = 11:10 UTC 월~금(NXT 20:00 마감 뒤) / 미국: 아침 6시 20분(KST) = 21:20 UTC 월~금(뉴욕 월~금 장 마감 뒤)
+# 12-07 고정 시간대: 아침 06:00~08:00, 저녁 20:00~22:30 (서머타임 상관없음 — 메리츠 키 쓰는 정기 수집은 이 안에서만)
 # 휴장일은 seed.daily 가 알아서 건너뛴다.
 on:
   schedule:
-    - cron: "0 12 * * 1-5"
+    - cron: "10 11 * * 1-5"
     - cron: "20 21 * * 1-5"
   workflow_dispatch:
     inputs:
@@ -42,7 +43,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             M="${{ inputs.market }}"; L="${{ inputs.limit }}"; F="${{ inputs.force && '--force' || '' }}"
-          elif [ "${{ github.event.schedule }}" = "0 12 * * 1-5" ]; then
+          elif [ "${{ github.event.schedule }}" = "10 11 * * 1-5" ]; then
             M=KR; L=0; F=""
           else
             M=US; L=0; F=""

@@ -35,6 +35,8 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: 시작 시각 기록
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -171,6 +173,7 @@ jobs:
       - name: 수집일지 쓰기·점검 (경고·실패면 이 단계가 실패 → 메일)
         if: always()
         env:
+          JOB_CRON: ${{ github.event.schedule }}
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
           tools/rclone_setup.sh

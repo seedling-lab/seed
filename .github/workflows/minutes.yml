@@ -26,6 +26,8 @@ jobs:
     timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
+      - name: 시작 시각 기록
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -60,3 +62,16 @@ jobs:
           rclone copy out/13_분봉 seed:seed자료/13_분봉 --transfers 4 --stats-one-line 2>&1 | tail -1
           rclone copyto minutes_state.json "seed:seed자료/13_분봉/_진행/분봉_v1.json"
           echo "올림 · $(cat MIN_RESULT 2>/dev/null)"
+      - name: 수집일지
+        if: always() && (inputs.pages || '0') == '0'
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          JOB_CRON: ${{ github.event.schedule }}
+        run: |
+          [ -f SUMMARY.json ] || { echo "SUMMARY.json 없음 — 일지 생략"; exit 0; }
+          tools/rclone_setup.sh
+          J="seed:seed자료/00_안내/수집일지.csv"
+          rclone copyto "$J" /tmp/old.csv 2>/dev/null || : > /tmp/old.csv
+          set +e; python3 tools/journal.py /tmp/old.csv /tmp/new.csv 분봉 US; rc=$?; set -e
+          rclone copyto /tmp/new.csv "$J"
+          exit $rc

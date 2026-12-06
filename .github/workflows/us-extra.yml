@@ -20,6 +20,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: 시작 시각 기록
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -47,6 +49,8 @@ jobs:
           rclone copy out seed:seed자료 --transfers 4 --stats-one-line 2>&1 | tail -1
       - name: 수집일지
         if: always() && steps.st.outputs.skip == '0'
+        env:
+          JOB_CRON: ${{ github.event.schedule }}
         run: |
           J="seed:seed자료/00_안내/수집일지.csv"
           rclone copyto "$J" /tmp/old.csv 2>/dev/null || : > /tmp/old.csv

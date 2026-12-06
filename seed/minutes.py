@@ -19,11 +19,13 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor
 
 from .meritz import Meritz, MeritzError, TransportError
 from .table import Table, merge_save, titles
 
+KST = timezone(timedelta(hours=9))
 PATH = "/market/v1/overseas/candles/minutes"
 HERE = os.path.dirname(__file__)
 REMOTE = "seed:seed자료/13_분봉"
@@ -149,6 +151,7 @@ def run_symbol(client, sym, exch, st, out, deadline, max_pages=0, pull=pull_rclo
         sink.flush()
         if sink.hi and not st.get("newest"):
             st["newest"] = sink.hi
+    st["last_rows"] = sink.n
     if sink.lo:
         st["oldest"] = min(st.get("oldest") or sink.lo, sink.lo)
     return (f"{sym}({exch}): 줄 {sink.n} · 쪽 {pages} · 이번 {sink.lo or '-'}~{sink.hi or '-'} · "
@@ -217,6 +220,12 @@ def main(argv=None):
         list(ex.map(one, syms))
     left = [s for s in syms if s in state and not state[s].get("full")]
     print(f"분봉 {len(syms)}종목 · 오류 {len(bad)} · 아직 끝까지 못 받은 종목 {len(left)} · {time.time() - t0:.0f}초")
+    rows = sum((state.get(s) or {}).get("last_rows", 0) for s in syms if s in state)
+    summary = {"시각": datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S"), "작업": "분봉", "시장": "US",
+               "결과": "정상" if not bad else "오류(받은 데까지 저장·이어받기)", "걸린초": int(time.time() - t0),
+               "호출": c.calls, "내용": f"{len(syms)}종목 · 줄 {rows} · 오류 {len(bad)}" + (f" · 이어받기 남음 {len(left)}" if left else "")}
+    with open("SUMMARY.json", "w", encoding="utf-8") as f:
+        json.dump(summary, f, ensure_ascii=False)
     with open("MIN_RESULT", "w", encoding="utf-8") as f:
         f.write(("오류 " + ",".join(bad) if bad else "정상") + (f" · 이어받기 남음 {','.join(left)}" if left else ""))
     return 1 if bad else 0

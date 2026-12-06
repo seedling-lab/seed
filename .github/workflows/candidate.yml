@@ -1,0 +1,46 @@
+name: candidate
+# 신규 후보 신호(F01~F19) 검증. 손으로 돌림: 12_퀀트 패널·종목정보(+KR 재무)를 받아 판정 보고서를 12_퀀트/신규후보검증_{KR|US}.md 로 올린다.
+# 주문·메리츠 호출 없음. 시세·종목 코드는 보고서에 쓰지 않는다.
+on:
+  workflow_dispatch:
+    inputs:
+      market:
+        description: "KR / US / both"
+        default: both
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        m: [KR, US]
+    steps:
+      - uses: actions/checkout@v4
+        if: inputs.market == 'both' || inputs.market == matrix.m
+      - uses: actions/setup-python@v5
+        if: inputs.market == 'both' || inputs.market == matrix.m
+        with:
+          python-version: "3.12"
+      - name: 검증 실행
+        if: inputs.market == 'both' || inputs.market == matrix.m
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          pip install -q pandas pyarrow
+          M=${{ matrix.m }}
+          mkdir -p q fin
+          rclone copy "seed:seed자료/12_퀀트" q --include "패널_$M.parquet" --include "종목정보_$M.csv"
+          ls -la q
+          FIN=""
+          if [ "$M" = KR ]; then
+            rclone copy "seed:seed자료/04_재무/KR" fin --transfers 16 --checkers 16 --stats-one-line --stats 60s 2>&1 | tail -2
+            echo "재무 파일 $(ls fin | wc -l)개"
+            FIN="--fin fin"
+          fi
+          python3 -m seed.candidate_check "$M" --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" $FIN --out "q/신규후보검증_$M.md"
+          sed -n 1,60p "q/신규후보검증_$M.md"
+          rclone copyto "q/신규후보검증_$M.md" "seed:seed자료/12_퀀트/신규후보검증_$M.md" -v 2>&1 | grep -E 'Copied|ERROR' || true

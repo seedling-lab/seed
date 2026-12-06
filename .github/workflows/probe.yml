@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "빈칸 = 기간 실측 · minutes = 분봉 개수"
+        description: "빈칸 = 기간 실측 · minutes = 분봉 개수 · deep = 미국 1분봉 끝까지"
         default: ""
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,4 +18,4 @@ jobs:
       - env:
           MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
           MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
-        run: python3 -m seed.probe${{ inputs.what == 'minutes' && '_minutes' || '' }}
+        run: python3 -m seed.probe${{ inputs.what == 'minutes' && '_minutes' || inputs.what == 'deep' && '_deep' || '' }}

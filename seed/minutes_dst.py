@@ -88,9 +88,9 @@ def load_daily(path):
     return x.dropna(subset=["date"]).drop_duplicates("date").set_index("date")
 
 
-def sessions(mins, k, label_end):
+def sessions(mins, k, label_end, hshift=0):
     """정규장(미국 동부) 하루치씩 묶는다. label_end=True 면 체결시간을 봉의 끝 시각으로 본다."""
-    ts = shifted_ts(mins["d"], mins["h"], k)
+    ts = shifted_ts(mins["d"], mins["h"], k) + pd.to_timedelta(hshift, unit="h")
     et = to_et(ts)
     m = et.dt.hour * 60 + et.dt.minute
     ok = (m >= 571) & (m <= 960) if label_end else (m >= 570) & (m < 960)
@@ -156,6 +156,7 @@ def run(min_dir, daily_dir, symbols, out):
     rows = {}
     brk = {}
     scan = {}
+    hs = []
     for s in syms:
         fs = sorted(f for f in files if os.path.basename(f).startswith(s + "_"))
         if not fs:
@@ -177,6 +178,11 @@ def run(min_dir, daily_dir, symbols, out):
                 rows.setdefault((k, end), []).append(j)
                 if not end:
                     scan.setdefault(k, []).append((s, sess.assign(season=[season_of(d) for d in sess.index]), daily))
+        if s in ('QQQ', 'SOXL', 'SOXS'):  # 시각이 한 시간씩 어긋났는지(여름에 겨울 시차를 쓴 경우 등)
+            for k in (0, 1):
+                for h in (-2, -1, 1, 2):
+                    se = sessions(mins, k, False, h)
+                    hs.append((s, k, h, se.assign(season=[season_of(d) for d in se.index]), daily))
     p()
     p("## 1) 이음매 점검 — 이웃 1분 줄의 가격 차이 중앙값(bp), 시각은 뒤 줄 기준 한국 시각")
     for s, t in brk.items():
@@ -228,6 +234,26 @@ def run(min_dir, daily_dir, symbols, out):
             vm = float(np.nanmedian(vrs)) if vrs else float("nan")
             p(f"| k={k} | {season} | {nn} | 종가 | " + " | ".join(f"{100 * tot[o][0] / nn:.0f}" for o in (-2, -1, 0, 1, 2)) + f" | {vm:.2f} |")
             p(f"| k={k} | {season} | {nn} | 고저종 | " + " | ".join(f"{100 * tot[o][1] / nn:.0f}" for o in (-2, -1, 0, 1, 2)) + " | |")
+    p()
+    p("## 4) 시각이 한 시간씩 어긋났는지 — 한국 시각을 h시간 밀고 정규장을 다시 묶었을 때 고저종·종가가 일봉 같은 날과 맞는 비율(%)")
+    p("| 규칙 k | 밀기 h | 계절 | 날수 | 종가 | 고저종 |")
+    p("|---|---:|---|---:|---:|---:|")
+    for k in (0, 1):
+        for h in (-2, -1, 1, 2):
+            for season in ("여름", "겨울"):
+                nn, c_ok, b_ok = 0, 0.0, 0.0
+                for s_, k_, h_, sess, daily in hs:
+                    if k_ != k or h_ != h:
+                        continue
+                    x = sess[sess["season"] == season]
+                    if not len(x):
+                        continue
+                    res, n, _ = offset_scan(x, daily, offs=(0,))
+                    nn += n
+                    c_ok += res[0][0] * n / 100
+                    b_ok += res[0][1] * n / 100
+                if nn:
+                    p(f"| k={k} | {h:+d} | {season} | {nn} | {100 * c_ok / nn:.0f} | {100 * b_ok / nn:.0f} |")
     if out:
         with open(out, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")

@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       symbols:
-        description: "빈칸 = 분봉 전 종목 · 예: QQQ,SOXL"
-        default: ""
+        description: "점검할 종목(쉼표) · 예: QQQ,SOXL,SOXS"
+        default: "QQQ,SOXL,SOXS"
 permissions:
   contents: read
 jobs:
@@ -23,8 +23,10 @@ jobs:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
           tools/rclone_setup.sh
-          rclone copy "seed:seed자료/13_분봉/US" data/min --include "*_1분봉.csv" --transfers 4 --stats-one-line 2>&1 | tail -1
-          rclone copy "seed:seed자료/02_일봉/US" data/daily --include "*.csv" --transfers 4 --stats-one-line 2>&1 | tail -1
+          for s in $(echo "${{ inputs.symbols }}" | tr ',' ' '); do
+            rclone copy "seed:seed자료/13_분봉/US/$s" "data/min/$s" --include "*_1분봉.csv" --transfers 4
+            rclone copy "seed:seed자료/02_일봉/US" data/daily --include "$s.csv"
+          done
           echo "월 파일 $(find data/min -name '*_1분봉.csv' | wc -l)개 · 일봉 $(ls data/daily | wc -l)개"
       - name: 점검
         run: python3 -m seed.minutes_dst --min data/min --daily data/daily --symbols "${{ inputs.symbols }}" --out report.txt

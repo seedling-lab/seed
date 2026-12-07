@@ -10,7 +10,7 @@ on:
         description: "KR / US / both"
         default: both
       what:
-        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험) / refresh(패널을 최근 45일로 채우고 최신 수치 파일만 다시 만듦 — 추천기록 안 건드림) / plan(국내 새 점수 방식 시험 — 기록·보고서 안 바꿈)"
+        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험) / refresh(패널을 최근 45일로 채우고 최신 수치 파일만 다시 만듦 — 추천기록 안 건드림) / plan(국내 새 점수 방식 시험 — 기록·보고서 안 바꿈) / oos(POSTBOX 000012 국내 점수 기간 나눠 검증 — 결과는 12_퀀트/표본외검증_KR)"
         default: both
 permissions:
   contents: read
@@ -79,6 +79,12 @@ jobs:
             # 샘플은 드라이브에만(시세 포함, 외부 공개 안 함). 로그에는 날짜별 종목 수만.
             rclone copyto /tmp/plan.md "seed:seed자료/12_퀀트/샘플_국내_새방식.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
             python3 -c "import pandas as pd; from seed.quant import load_panel; df = load_panel('q/패널_KR.parquet'); n = df.groupby('date')['code'].count().sort_index(); print('패널 마지막 날짜별 종목 수'); print(n.tail(8).to_string())"
+          fi
+          if [ "$W" = oos ] && [ "$M" = KR ]; then
+            # POSTBOX 000012: 나루 설계서(01_검증설계.md)대로. 결과는 개수·비율·통계만(종목·가격 없음). 회차별 CSV 는 드라이브에만.
+            python3 -m seed.oos_check --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" --fin fin --idx q/idx.csv \
+              --out oos --design 1OfQKLpJuzcAWBJ9kNR1RwXUvfIKvAbSn
+            rclone copy oos "seed:seed자료/12_퀀트/표본외검증_KR" -v 2>&1 | grep -E 'Copied|ERROR' || true
           fi
           if [ "$W" = compare ] && [ "$M" = US ]; then
             python3 -m seed.compare --market US --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" --out "q/빼기시험_$M.md"

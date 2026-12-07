@@ -1,0 +1,82 @@
+name: minutes-kr
+# 국내 1분봉 모으기(12-07 업무 000008). 국내 분봉은 그날 하루치만 줘서 매일 저녁에 받아 월 파일에 쌓는다.
+# 대상: 가장 최근 국내 '그날 상태' 파일의 거래대금 상위 주식 80 + ETF 40. 통합(정규장+NXT 08~20시)과 KRX 둘 다.
+# 한국 21:30 월~금(12:30 UTC, 저녁 덩어리 20:00~22:30 안, 국내 매일 20:10 수집 뒤). 휴장일엔 직전 거래일 날짜로 붙어 같은 값이 덮어씀.
+on:
+  schedule:
+    - cron: "30 12 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      stocks:
+        description: "거래대금 상위 주식 몇 종목"
+        default: "80"
+      etfs:
+        description: "거래대금 상위 ETF 몇 종목"
+        default: "40"
+      date:
+        description: "그날(YYYYMMDD) — 비우면 삼성전자 일봉의 가장 최근 날짜"
+        default: ""
+      upload:
+        description: "1 = 드라이브에 올림, 0 = 시험(안 올림)"
+        default: "1"
+
+permissions:
+  contents: read
+concurrency:
+  group: meritz
+  cancel-in-progress: false
+
+jobs:
+  minutes-kr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 시작 시각 기록
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 최근 국내 상태 파일
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          Y=$(date +%Y)
+          F=$( (rclone lsf "seed:seed자료/01_그날상태/KR/$((Y-1))"; rclone lsf "seed:seed자료/01_그날상태/KR/$Y") 2>/dev/null | grep '_국내_상태.csv$' | sort | tail -1)
+          echo "최근 파일 $F"
+          [ -n "$F" ] || { echo "국내 상태 파일이 없음"; exit 1; }
+          rclone copyto "seed:seed자료/01_그날상태/KR/${F:0:4}/$F" /tmp/kr_state.csv
+      - name: 받기
+        env:
+          MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
+          MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
+          MIN_PULL: "1"
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          python3 -m seed.minutes_kr /tmp/kr_state.csv --stocks "${{ inputs.stocks || '80' }}" --etfs "${{ inputs.etfs || '40' }}" --out out ${{ inputs.date && format('--date {0}', inputs.date) || '' }}
+      - name: 올리기
+        if: always() && (inputs.upload || '1') == '1'
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          [ -d out/13_분봉 ] || { echo "받은 것 없음"; exit 0; }
+          tools/rclone_setup.sh
+          rclone copy out/13_분봉 seed:seed자료/13_분봉 --transfers 4 --stats-one-line 2>&1 | tail -1
+          echo "올림 · $(cat MIN_RESULT 2>/dev/null)"
+      - name: 시험 — 올리지 않음
+        if: always() && inputs.upload == '0'
+        run: find out -name '*.csv' | head -3 | while read f; do echo "$f $(wc -l < "$f")줄"; done; echo "파일 $(find out -name '*.csv' | wc -l)개"
+      - name: 수집일지
+        if: always() && (inputs.upload || '1') == '1'
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+          JOB_CRON: ${{ github.event.schedule }}
+        run: |
+          [ -f SUMMARY.json ] || echo "SUMMARY.json 없음 — 일지에 실패로 남김"
+          tools/rclone_setup.sh
+          J="seed:seed자료/00_안내/수집일지.csv"
+          rclone copyto "$J" /tmp/old.csv 2>/dev/null || : > /tmp/old.csv
+          set +e; python3 tools/journal.py /tmp/old.csv /tmp/new.csv 분봉 KR; rc=$?; set -e
+          rclone copyto /tmp/new.csv "$J"
+          exit $rc

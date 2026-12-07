@@ -10,7 +10,7 @@ on:
         description: "KR / US / both"
         default: both
       what:
-        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험) / refresh(패널을 최근 45일로 채우고 최신 수치 파일만 다시 만듦 — 추천기록 안 건드림) / plan(국내 새 점수 방식 시험 — 기록·보고서 안 바꿈) / oos(POSTBOX 000012 국내 점수 기간 나눠 검증 — 결과는 12_퀀트/표본외검증_KR)"
+        description: "check / recheck / both / compare(국내 복합안 비교·빼기 시험) / refresh(패널을 최근 45일로 채우고 최신 수치 파일만 다시 만듦 — 추천기록 안 건드림) / plan(국내 새 점수 방식 시험 — 기록·보고서 안 바꿈) / oos(POSTBOX 000012 국내 점수 기간 나눠 검증 — 결과는 12_퀀트/표본외검증_KR) / oos(US 고르면 POSTBOX 000013 미국 점수 기간 나눠 검증 — 결과는 12_퀀트/표본외검증_US)"
         default: both
 permissions:
   contents: read
@@ -85,6 +85,12 @@ jobs:
             python3 -m seed.oos_check --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" --fin fin --idx q/idx.csv \
               --out oos --design 1OfQKLpJuzcAWBJ9kNR1RwXUvfIKvAbSn
             rclone copy oos "seed:seed자료/12_퀀트/표본외검증_KR" -v 2>&1 | grep -E 'Copied|ERROR' || true
+          fi
+          if [ "$W" = oos ] && [ "$M" = US ]; then
+            pip install -q scipy
+            python3 -m seed.oos_us --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" \
+              --out oos_us --design 1YYD5klqdIq4IPnYnaft9Cv0zooUUg3kC
+            rclone copy oos_us "seed:seed자료/12_퀀트/표본외검증_US" -v 2>&1 | grep -E 'Copied|ERROR' || true
           fi
           if [ "$W" = compare ] && [ "$M" = US ]; then
             python3 -m seed.compare --market US --panel "q/패널_$M.parquet" --info "q/종목정보_$M.csv" --out "q/빼기시험_$M.md"

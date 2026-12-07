@@ -326,7 +326,13 @@ def numbers_html(day, quant_mds, summary_mds):
         m = re.search(r"(## 한눈에[^\n]*\n.*?)(?=\n## |\Z)", t, re.S)
         title = re.search(r"^# (.+)$", t, re.M)
         if m:
-            parts.append(f"# {title.group(1) if title else '시장 요약'}\n\n" + m.group(1))
+            note = ("> 지수는 시장 전체의 점수판입니다(−면 그날 전체가 내렸다). 신고가·신저가는 지난 1년 중 가장 비싸게·싸게 거래된 종목 수, "
+                    "시장 폭은 오른 종목 수와 내린 종목 수입니다.\n\n")
+            parts.append(f"# {title.group(1) if title else '시장 요약'}\n\n" + note + m.group(1).replace("## 한눈에 (자동)", "## 오늘 시장 한눈에 (자동)"))
+    guide = ("**이 보고서는 이렇게 읽으세요.** 컴퓨터가 종목의 숫자를 계산해 순위를 매긴 기록입니다. 주문은 내지 않습니다. "
+             "+는 올랐다·더 벌었다, −는 내렸다·덜 벌었다는 뜻입니다. 순서: ① 국내 → ② 미국 → ③ 시장 전체 분위기. "
+             "각 표 위에 '이 표는 무엇인지' 한 줄 설명이 있습니다.")
+    parts.insert(0, guide)
     body_html = "".join(markdown.markdown(x, extensions=["tables"]) + "<hr>" for x in parts)
     css = ("@page{size:A4;margin:12mm} body{font-family:'Noto Sans CJK KR',sans-serif;font-size:8.5pt}"
            "h1{font-size:13pt;margin:4px 0} h2{font-size:10.5pt;margin:10px 0 4px} table{border-collapse:collapse;width:100%}"

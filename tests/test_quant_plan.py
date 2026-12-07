@@ -21,7 +21,7 @@ def test_new_method_used_and_excluded(tmp_path, monkeypatch):
     monkeypatch.setattr(quant, "kr_plan_inputs", fake_plan)
     out, log = tmp_path / "o.md", tmp_path / "log.csv"
     md = quant.analyze("KR", str(panel), "2020-06-01", str(log), str(out), info=str(info), fin="x", idx="y")
-    assert quant.PLAN_NAME in md and "새 방식(고정" in md and "예전 방식" not in md
+    assert quant.PLAN_NAME in md and "새 점수 성적" in md and "예전 방식" not in md
     picks = pd.read_csv(log, dtype={"code": str})
     assert len(picks) == quant.PICKS
     # 오늘 고른 종목에 야간 수익률 상위 10% 종목이 없어야 함

@@ -477,7 +477,7 @@ def send_numbers(a, d, qm, sm):
     if not qm:
         print("수치 파일 없음 — 요약만 보냄")
     subj = f"[seed] {label(a.date)} 수치 보고" + (" (샘플)" if a.mode == "sample" else "")
-    send_mail(pdf, subj, f"{label(a.date)} 수치 보고(PDF 첨부). 국내·미국 오늘 상위 20, 신호 성적, 실전 기록.\n")
+    send_mail(pdf, subj, f"{label(a.date)} 수치 보고(PDF 첨부). 국내·미국 오늘 살펴볼 종목 20개, 점수의 과거 성적, 지난번 추천 기록.\n")
     os.makedirs(os.path.join(d, "sent"), exist_ok=True)
     st = {"수치": f"{len(qm)}개 시장"}
     with open(os.path.join(d, "sent", "발송완료.txt"), "w", encoding="utf-8") as f:

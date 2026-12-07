@@ -330,7 +330,7 @@ def numbers_html(day, quant_mds, summary_mds):
                     "시장 폭은 오른 종목 수와 내린 종목 수입니다.\n\n")
             parts.append(f"# {title.group(1) if title else '시장 요약'}\n\n" + note + m.group(1).replace("## 한눈에 (자동)", "## 오늘 시장 한눈에 (자동)"))
     guide = ("**이 보고서는 이렇게 읽으세요.** 컴퓨터가 종목의 숫자를 계산해 순위를 매긴 기록입니다. 주문은 내지 않습니다. "
-             "+는 올랐다·더 벌었다, −는 내렸다·덜 벌었다는 뜻입니다. 순서: ① 국내 → ② 미국 → ③ 시장 전체 분위기. "
+             "+는 올랐다·더 벌었다, −는 내렸다·덜 벌었다는 뜻입니다. 순서: " + ("① 국내 → ② 미국 → ③ 시장 전체 분위기. " if any("미국 수치" in q for q in quant_mds) else "① 국내 종목 → ② 시장 전체 분위기. ") +
              "각 표 위에 '이 표는 무엇인지' 한 줄 설명이 있습니다.")
     parts.insert(0, guide)
     body_html = "".join(markdown.markdown(x, extensions=["tables"]) + "<hr>" for x in parts)
@@ -477,7 +477,7 @@ def send_numbers(a, d, qm, sm):
     if not qm:
         print("수치 파일 없음 — 요약만 보냄")
     subj = f"[seed] {label(a.date)} 수치 보고" + (" (샘플)" if a.mode == "sample" else "")
-    send_mail(pdf, subj, f"{label(a.date)} 수치 보고(PDF 첨부). 국내·미국 오늘 살펴볼 종목 20개, 점수의 과거 성적, 지난번 추천 기록.\n")
+    send_mail(pdf, subj, f"{label(a.date)} 수치 보고(PDF 첨부). " + ("국내·미국" if any("미국 수치" in q for q in qm) else "국내") + " 오늘 살펴볼 종목 20개, 점수의 과거 성적, 지난번 추천 기록.\n")
     os.makedirs(os.path.join(d, "sent"), exist_ok=True)
     st = {"수치": f"{len(qm)}개 시장"}
     with open(os.path.join(d, "sent", "발송완료.txt"), "w", encoding="utf-8") as f:

@@ -24,6 +24,11 @@ on:
         type: boolean
         default: false
 
+# 12-07 사용자 결정: 보고서는 국내만. 미국을 다시 넣으려면 아래 두 줄을 "KR US" / "국내 미국" 으로 바꾼다(미국 수집·수치 분석은 계속 돈다).
+env:
+  REPORT_MARKETS: "KR"
+  REPORT_NAMES: "국내"
+
 concurrency:
   group: report
   cancel-in-progress: false
@@ -142,7 +147,7 @@ jobs:
           fi
           mkdir -p sum
           SUMS=""
-          for M in KR US; do
+          for M in $REPORT_MARKETS; do
             Y=${D:0:4}
             F=$( (rclone lsf "seed:seed자료/09_요약/$M/$((Y-1))"; rclone lsf "seed:seed자료/09_요약/$M/$Y") 2>/dev/null | grep '_요약.md$' | sort | tail -1)
             [ -n "$F" ] && rclone copyto "seed:seed자료/09_요약/$M/${F:0:4}/$F" "sum/$F" && SUMS="$SUMS,sum/$F"
@@ -153,7 +158,7 @@ jobs:
           PREV=""; [ -n "$PREVF" ] && rclone copyto "seed:seed자료/10_분석/$PREVF" prev.txt && PREV=prev.txt
           TRIAL=""; [ "$N" -lt 3 ] && TRIAL="--trial"
           QS=""
-          for K in 국내 미국; do rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.md" "sum/${K}_수치.md" 2>/dev/null && QS="$QS,sum/${K}_수치.md"; done
+          for K in $REPORT_NAMES; do rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.md" "sum/${K}_수치.md" 2>/dev/null && QS="$QS,sum/${K}_수치.md"; done
           rc=0; python3 -m seed.report send --dir work --date "$D" $TRIAL --summaries "${SUMS#,}" --prev "$PREV" --quant "${QS#,}" $([ "$FORCE" = true ] && echo --force) || rc=$?
           # 메일 뒤에 멈춰도 발송완료·PDF 는 올린다(중복 발송 방지)
           mkdir -p out_pdf && cp work/*.pdf out_pdf/ 2>/dev/null || true
@@ -180,14 +185,14 @@ jobs:
           D="${{ steps.pick.outputs.date }}"; mkdir -p work sum pv
           rclone copy "${{ steps.pick.outputs.dir }}" work --drive-export-formats txt --exclude "*.pdf" --exclude "발송완료*" || true
           SUMS=""
-          for M in KR US; do
+          for M in $REPORT_MARKETS; do
             Y=${D:0:4}
             F=$( (rclone lsf "seed:seed자료/09_요약/$M/$((Y-1))"; rclone lsf "seed:seed자료/09_요약/$M/$Y") 2>/dev/null | grep '_요약.md$' | sort | tail -1)
             [ -n "$F" ] && rclone copyto "seed:seed자료/09_요약/$M/${F:0:4}/$F" "sum/$F" && SUMS="$SUMS,sum/$F"
             [ -n "$F" ] && rclone copyto "seed:seed자료/09_요약/$M/${F:0:4}/${F%.md}.json" "sum/${F%.md}.json" 2>/dev/null || true
           done
           QS=""
-          for K in 국내 미국; do rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.md" "sum/${K}_수치.md" 2>/dev/null && QS="$QS,sum/${K}_수치.md"; done
+          for K in $REPORT_NAMES; do rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.md" "sum/${K}_수치.md" 2>/dev/null && QS="$QS,sum/${K}_수치.md"; done
           python3 -m seed.report send --dir work --date "$D" --trial --no-mail --preview --pdf "pv/미리보기_${D}.pdf" --summaries "${SUMS#,}" --quant "${QS#,}"
           rclone copy pv "seed:seed자료/99_시험/미리보기" -v 2>&1 | grep -E 'Copied|ERROR' || true
       - name: 되돌리기 — 보내지 않은 날짜 폴더만 지움(손으로, 사용자 승인 때만)

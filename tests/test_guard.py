@@ -70,13 +70,13 @@ def test_summary_docs_are_not_prep():
     rows = [row("2026-12-01 21:12:00", "매일", "KR", "정상")]
     assert g.decide(T("2026-12-01T23:43"), rows, ["벼리_분석"], ["요약_국내"], set()) == [("report.yml", {"mode": "prep", "date": "2026-12-02"})]
     us = [row("2026-12-02 06:40:00", "매일", "US", "정상")]
-    assert g.decide(T("2026-12-02T06:53"), us, ["요약_국내", "요약_미국"], [], set()) == [("report.yml", {"mode": "prep", "date": "2026-12-02"})]
+    assert [x for x in g.decide(T("2026-12-02T06:53"), us, ["요약_국내", "요약_미국"], [], set()) if x[0] != "minutes.yml"] == [("report.yml", {"mode": "prep", "date": "2026-12-02"})]
 
 
 def test_merge_rescue_times():
     us = [row("2026-12-02 06:40:00", "매일", "US", "정상"), row("2026-12-05 06:40:00", "매일", "US", "정상")]
     assert ("report.yml", {"mode": "merge", "date": "2026-12-02"}) in g.decide(T("2026-12-02T07:50"), us, ["벼리_분석"], [], set())
-    assert g.decide(T("2026-12-02T07:44"), us, ["벼리_분석"], [], set()) == []
+    assert [x for x in g.decide(T("2026-12-02T07:44"), us, ["벼리_분석"], [], set()) if x[0] != "minutes.yml"] == []
     assert ("report.yml", {"mode": "merge", "date": "2026-12-05"}) in g.decide(T("2026-12-05T08:15"), us, ["벼리_분석"], [], set())
 
 
@@ -126,3 +126,19 @@ def test_kr_minutes_rescue():
     assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-07T22:07"), [daily] + f2, [], [], set())
     assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-07T22:41"), [daily], [], [], set())
     assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-05T22:07"), [row("2026-12-05 21:47:41", "매일", "KR", "정상")], [], [], set())
+
+
+def test_us_minutes_rescue():
+    daily = row("2026-12-08 06:38:53", "매일", "US", "정상")
+    # 미국 매일이 끝났고 분봉 기록이 없으면 07:49 에 건다(짧게)
+    assert ("minutes.yml", {"budget": "10"}) in g.decide(T("2026-12-08T07:49"), [daily], [], [], set())
+    # 미국 매일이 아직이거나 돌고 있으면 안 건다
+    assert ("minutes.yml", {"budget": "10"}) not in g.decide(T("2026-12-08T07:49"), [], [], [], set())
+    assert ("minutes.yml", {"budget": "10"}) not in g.decide(T("2026-12-08T07:49"), [daily], [], [], {"daily.yml"})
+    # 이미 끝남 / 두 번 실패 / 구간 지남 / 일요일(한국)
+    ok = row("2026-12-08 06:45:00", "분봉", "US", "정상")
+    assert ("minutes.yml", {"budget": "10"}) not in g.decide(T("2026-12-08T07:49"), [daily, ok], [], [], set())
+    f2 = [row("2026-12-08 06:45:00", "분봉", "US", "실패"), row("2026-12-08 07:10:00", "분봉", "US", "실패")]
+    assert ("minutes.yml", {"budget": "10"}) not in g.decide(T("2026-12-08T07:49"), [daily] + f2, [], [], set())
+    assert ("minutes.yml", {"budget": "10"}) not in g.decide(T("2026-12-08T08:20"), [daily], [], [], set())
+    assert ("minutes.yml", {"budget": "10"}) not in g.decide(T("2026-12-07T07:49"), [row("2026-12-07 06:38:53", "매일", "US", "정상")], [], [], set())

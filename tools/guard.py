@@ -91,6 +91,15 @@ def decide(now, rows, today_files, tomorrow_files, active):
         if not done and fails < 2:
             out.append(("daily.yml", {"market": "US", "limit": "0"}))
 
+    # 2-2) 미국 분봉(12-08): 06:25 예약이 빠지면 미국 매일이 끝난 뒤(07:38 쯤) 아침 덩어리(08:00 전)에 한 번 더 건다.
+    #      미국 분봉은 약 1년치를 다시 받을 수 있어 못 건 날이 있어도 자료는 안 사라지지만, 구간 밖(08시 이후)엔 안 건다.
+    #      짧게(budget 10분) 돌려 시간이 모자라면 열쇠를 저장하고 다음 실행이 잇는다.
+    if 1 <= wd <= 5 and 6 * 60 + 30 <= t <= 7 * 60 + 55 and not {"daily.yml", "minutes.yml"} & set(active):
+        if attempts(rows, "매일", "US", day)[0]:
+            done, fails = attempts(rows, "분봉", "US", day)
+            if not done and fails < 2:
+                out.append(("minutes.yml", {"budget": "10"}))
+
     kr_pending = any(w == "daily.yml" and i.get("market") == "KR" for w, i in out)
     rep_busy = "report.yml" in active
 

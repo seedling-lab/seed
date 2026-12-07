@@ -109,3 +109,20 @@ def test_send_rescue_without_prep_docs():
 def test_send_rescue_monday_no_us_needed():
     """월요일은 미국 수집이 없어도(뉴욕 일요일 휴장) 평일 발송 시각 뒤 챙긴다"""
     assert ("report.yml", {"mode": "send", "date": "2026-12-07"}) in g.decide(T("2026-12-07T08:45"), [], [], [], set())
+
+
+def test_kr_minutes_rescue():
+    daily = row("2026-12-07 21:47:41", "매일", "KR", "정상")
+    # 국내 매일 끝, 분봉 기록 없음 → 다시 건다
+    assert ("minutes-kr.yml", {}) in g.decide(T("2026-12-07T22:07"), [daily], [], [], set())
+    # 매일이 아직 안 끝났거나 돌고 있으면 안 건다
+    assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-07T22:07"), [], [], [], set())
+    assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-07T22:07"), [daily], [], [], {"daily.yml"})
+    # 이미 돌고 있음 / 이미 끝남 / 두 번 실패 / 시각 지남 / 주말
+    assert g.decide(T("2026-12-07T22:07"), [daily], [], ["x"], {"minutes-kr.yml"}) == []
+    ok = row("2026-12-07 21:35:00", "분봉", "KR", "정상")
+    assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-07T22:07"), [daily, ok], [], [], set())
+    f2 = [row("2026-12-07 21:35:00", "분봉", "KR", "실패"), row("2026-12-07 21:50:00", "분봉", "KR", "실패")]
+    assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-07T22:07"), [daily] + f2, [], [], set())
+    assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-07T22:41"), [daily], [], [], set())
+    assert ("minutes-kr.yml", {}) not in g.decide(T("2026-12-05T22:07"), [row("2026-12-05 21:47:41", "매일", "KR", "정상")], [], [], set())

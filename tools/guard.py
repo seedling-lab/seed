@@ -77,6 +77,14 @@ def decide(now, rows, today_files, tomorrow_files, active):
         if not done and fails < 2:
             out.append(("daily.yml", {"market": "KR", "limit": "0"}))
 
+    # 1-2) 국내 분봉(12-07): 21:30 예약이 빠지면 그날 분봉이 영영 없다(국내 분봉 API 는 그날 하루치만 줌). 저녁 덩어리(20:00~22:30) 안에서
+    #      끝나도록 22:15 까지만 다시 걸고, 국내 매일 수집이 끝난 뒤에만(상태 파일이 그날 것이어야 함). 같은 날 실패 두 번이면 더 안 건다.
+    if wd <= 4 and 21 * 60 + 30 <= t <= 22 * 60 + 15 and not {"daily.yml", "minutes-kr.yml"} & set(active):
+        if attempts(rows, "매일", "KR", day, KR_CLOSE)[0]:
+            done, fails = attempts(rows, "분봉", "KR", day, KR_CLOSE)
+            if not done and fails < 2:
+                out.append(("minutes-kr.yml", {}))
+
     # 2) 미국 매일 수집: 화~토(뉴욕 월~금 장 다음 날) 06:30 ~ 13:30 (뉴욕 날짜가 바뀌기 전). 12-01: 06:45→06:30(06:58 에야 구조돼 요약이 07:37 에 나옴)
     if 1 <= wd <= 5 and 6 * 60 + 30 <= t <= 13 * 60 + 30 and "daily.yml" not in active:
         done, fails = attempts(rows, "매일", "US", day)

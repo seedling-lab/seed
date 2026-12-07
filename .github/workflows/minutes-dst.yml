@@ -1,0 +1,34 @@
+name: minutes-dst
+# 미국 1분봉 날짜·시각 라벨 점검(업무 000007). 드라이브의 월 파일과 일봉만 읽는다 — 메리츠 호출 없음.
+on:
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: "빈칸 = 분봉 전 종목 · 예: QQQ,SOXL"
+        default: ""
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pandas
+      - name: 자료 받기
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          rclone copy "seed:seed자료/13_분봉/US" data/min --include "*_1분봉.csv" --transfers 4 --stats-one-line 2>&1 | tail -1
+          rclone copy "seed:seed자료/02_일봉/US" data/daily --include "*.csv" --transfers 4 --stats-one-line 2>&1 | tail -1
+          echo "월 파일 $(find data/min -name '*_1분봉.csv' | wc -l)개 · 일봉 $(ls data/daily | wc -l)개"
+      - name: 점검
+        run: python3 -m seed.minutes_dst --min data/min --daily data/daily --symbols "${{ inputs.symbols }}" --out report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 분봉점검
+          path: report.txt

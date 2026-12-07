@@ -63,8 +63,8 @@ def apply(summary, bad):
 
 
 def _run(args):
-    r = subprocess.run(args, capture_output=True, text=True)
-    return r.stdout if r.returncode == 0 else ""
+    r = subprocess.run(args, capture_output=True)   # 바이트로 받아 직접 풀기: rclone cat --count 는 글자 중간에서 끊길 수 있다
+    return r.stdout.decode("utf-8", errors="replace") if r.returncode == 0 else ""
 
 
 def _size(remote, path):

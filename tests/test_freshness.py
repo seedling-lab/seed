@@ -45,3 +45,12 @@ def test_fin_loader_keeps_newest_file_per_code(tmp_path):
     os.utime(tmp_path / "000001_옛이름.csv", (1, 1))
     df = finfactors.load_fin_long(str(tmp_path))
     assert len(df) == 1
+
+
+def test_run_decodes_cut_in_middle_of_korean_char(monkeypatch):
+    """rclone cat --count 200 은 바이트 수라 한글 중간에서 끊길 수 있다 → 깨진 글자는 바꿔 읽고 멈추지 않는다."""
+    import subprocess
+    from tools import freshness as fr
+    raw = ("# 국내 수치 보고 — 자료 2026-12-07\n오늘 한 줄 " * 8).encode("utf-8")[:199]
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, stdout=raw, stderr=b""))
+    assert "자료 2026-12-07" in fr._run(["rclone", "cat", "x"])

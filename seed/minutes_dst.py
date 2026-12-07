@@ -110,6 +110,33 @@ def match_rates(sess, daily):
     return j, {k: float(v.mean()) * 100 if len(v) else float("nan") for k, v in ok.items()}
 
 
+def offset_scan(sess, daily, offs=(-2, -1, 0, 1, 2), tol=0.003):
+    """정규장 하루치(sess)의 종가·고가·저가를, 일봉의 '며칠 앞뒤' 날과 견줘 어느 쪽과 가장 잘 맞는지.
+    off=0 이 가장 높으면 날짜가 맞고, off=±1 이 높으면 하루 어긋난 것. 돌려줌: {off: (종가 맞는 %, 고저종 맞는 %)}, 날수, 비율 중앙값."""
+    days = list(daily.index)
+    pos = {d: i for i, d in enumerate(days)}
+    rel = lambda a, b: abs(a - b) / max(abs(b), 1e-9)
+    res = {o: [0, 0] for o in offs}
+    n = 0
+    vr = []
+    for d, r in sess.iterrows():
+        if d not in pos:
+            continue
+        n += 1
+        for o in offs:
+            i = pos[d] + o
+            if 0 <= i < len(days):
+                q = daily.iloc[i]
+                c_ok = rel(r.c, q.c) < tol
+                res[o][0] += c_ok
+                res[o][1] += c_ok and rel(r.hi, q.hi) < tol and rel(r.lo, q.lo) < tol
+        q = daily.iloc[pos[d]]
+        if q.v:
+            vr.append(r.v / q.v)
+    out = {o: (100 * a / n if n else float("nan"), 100 * b / n if n else float("nan")) for o, (a, b) in res.items()}
+    return out, n, (float(np.median(vr)) if vr else float("nan"))
+
+
 def break_table(mins):
     """원래 순서에서 1분 간격으로 이어진 이웃 줄의 '앞 종가 → 뒤 시가' 차이(bp) 중앙값을 시각·계절별로."""
     ts = pd.to_datetime(mins["d"].str.replace("-", "") + mins["h"].str.zfill(6), format="%Y%m%d%H%M%S")
@@ -128,6 +155,7 @@ def run(min_dir, daily_dir, symbols, out):
     p(f"# 분봉 날짜 라벨 점검 — 종목 {len(syms)}개: {', '.join(syms)}")
     rows = {}
     brk = {}
+    scan = {}
     for s in syms:
         fs = sorted(f for f in files if os.path.basename(f).startswith(s + "_"))
         if not fs:
@@ -147,6 +175,8 @@ def run(min_dir, daily_dir, symbols, out):
                 j, _ = match_rates(sess, daily)
                 j = j.assign(s=s, k=k, end=end, season=[season_of(d) for d in j.index])
                 rows.setdefault((k, end), []).append(j)
+                if not end:
+                    scan.setdefault(k, []).append((s, sess.assign(season=[season_of(d) for d in sess.index]), daily))
     p()
     p("## 1) 이음매 점검 — 이웃 1분 줄의 가격 차이 중앙값(bp), 시각은 뒤 줄 기준 한국 시각")
     for s, t in brk.items():
@@ -173,6 +203,31 @@ def run(min_dir, daily_dir, symbols, out):
                    & (rel(x.c_m, x.c_d) < PRICE_TOL)).mean() * 100
             v = (rel(x.v_m, x.v_d) < VOL_TOL).mean() * 100
             p(f"| k={k} | {'끝' if end else '시작'} | {season} | {len(x)} | {o:.0f} | {hlc:.0f} | {v:.0f} |")
+    p()
+    p("## 3) 날짜 어긋남 직접 확인 — 하루치 종가·고저종이 일봉의 '며칠 앞뒤' 날과 맞는 비율(%)")
+    p("off=0 이 가장 높으면 그 규칙의 날짜가 맞다. off=-1/+1 이 높으면 하루 어긋남. 허용 오차 0.3%, 종목 합산")
+    p("| 규칙 | 계절 | 날수 | 항목 | off=-2 | off=-1 | off=0 | off=+1 | off=+2 | 거래량(분봉합/일봉) 중앙값 |")
+    p("|---|---|---:|---|---:|---:|---:|---:|---:|---:|")
+    for k in sorted(scan):
+        for season in ("여름", "겨울"):
+            tot = {o: [0.0, 0.0] for o in (-2, -1, 0, 1, 2)}
+            nn, vrs = 0, []
+            for s, sess, daily in scan[k]:
+                x = sess[sess["season"] == season]
+                if not len(x):
+                    continue
+                res, n, vr = offset_scan(x, daily)
+                nn += n
+                vrs.append(vr)
+                for o, (a, b) in res.items():
+                    tot[o][0] += a * n / 100
+                    tot[o][1] += b * n / 100
+            if not nn:
+                p(f"| k={k} | {season} | 0 | - | - | - | - | - | - | - |")
+                continue
+            vm = float(np.nanmedian(vrs)) if vrs else float("nan")
+            p(f"| k={k} | {season} | {nn} | 종가 | " + " | ".join(f"{100 * tot[o][0] / nn:.0f}" for o in (-2, -1, 0, 1, 2)) + f" | {vm:.2f} |")
+            p(f"| k={k} | {season} | {nn} | 고저종 | " + " | ".join(f"{100 * tot[o][1] / nn:.0f}" for o in (-2, -1, 0, 1, 2)) + " | |")
     if out:
         with open(out, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")

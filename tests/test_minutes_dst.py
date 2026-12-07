@@ -1,5 +1,6 @@
 import pandas as pd
 
+from seed import minutes_dst
 from seed.minutes_dst import season_of, sessions, shifted_ts, to_et
 from datetime import date
 
@@ -32,3 +33,14 @@ def test_sessions_group_one_regular_day():
     rows = [[t.strftime("%Y-%m-%d"), t.strftime("%H%M%S"), 10, 11, 9, 10, 100] for t in idx]
     g = sessions(_mins(rows).assign(**{c: lambda x, c=c: pd.to_numeric(x[c]) for c in ["o", "hi", "lo", "c", "v"]}), 0, False)
     assert len(g) == 1 and g.iloc[0]["n"] == 390 and g.iloc[0]["v"] == 39000
+
+
+def test_offset_scan_finds_zero_offset():
+    import datetime as dt
+    import pandas as pd
+    days = [d for d in (dt.date(2026, 7, 1) + dt.timedelta(days=i) for i in range(10)) if d.weekday() < 5]
+    cl = [100 + 3 * i for i in range(len(days))]
+    daily = pd.DataFrame({"o": 100.0, "hi": [c + 1 for c in cl], "lo": [c - 1 for c in cl], "c": cl, "v": 1000.0}, index=days)
+    sess = daily.assign(v=500.0)
+    res, n, vr = minutes_dst.offset_scan(sess, daily)
+    assert n == len(days) and res[0][0] == 100 and res[1][0] == 0 and res[-1][0] == 0 and vr == 0.5

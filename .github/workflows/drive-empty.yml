@@ -1,0 +1,29 @@
+name: drive-empty
+# 드라이브 13F 폴더의 빈 폴더 세기 (손으로 돌림, 읽기만 함)
+on: workflow_dispatch
+jobs:
+  empty:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+      - name: 빈 폴더 세기
+        run: |
+          R="seed:리서치자료/미국기관_13F"
+          rclone lsf -R --dirs-only --fast-list "$R" | sed 's#/$##' | sort > dirs.txt
+          rclone lsf -R --files-only --fast-list "$R" | sed 's#/[^/]*$##' | sort -u > withfiles.txt
+          echo "전체 폴더: $(wc -l < dirs.txt)"
+          echo "기관 폴더: $(grep -vc / dirs.txt)"
+          echo "보고기준일 폴더: $(grep -c / dirs.txt)"
+          # 파일이 하나도 없는 폴더 = 자기 아래 어디에도 파일이 없음
+          awk 'NR==FNR{f[$0]=1; next} {has=0; for (k in f) if (index(k, $0)==1) {has=1; break} if(!has) print}' withfiles.txt dirs.txt > empty.txt
+          echo "빈 폴더: $(wc -l < empty.txt)"
+          head -40 empty.txt
+          echo "== 같은 이름 폴더가 겹친 곳"
+          sort dirs.txt | uniq -d | head -20

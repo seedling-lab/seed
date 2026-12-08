@@ -77,28 +77,11 @@ def decide(now, rows, today_files, tomorrow_files, active):
         if not done and fails < 2:
             out.append(("daily.yml", {"market": "KR", "limit": "0"}))
 
-    # 1-2) 국내 분봉(12-07): 21:30 예약이 빠지면 그날 분봉이 영영 없다(국내 분봉 API 는 그날 하루치만 줌). 저녁 덩어리(20:00~22:30) 안에서
-    #      끝나도록 22:15 까지만 다시 걸고, 국내 매일 수집이 끝난 뒤에만(상태 파일이 그날 것이어야 함). 같은 날 실패 두 번이면 더 안 건다.
-    if wd <= 4 and 21 * 60 + 30 <= t <= 22 * 60 + 15 and not {"daily.yml", "minutes-kr.yml"} & set(active):
-        if attempts(rows, "매일", "KR", day, KR_CLOSE)[0]:
-            done, fails = attempts(rows, "분봉", "KR", day, KR_CLOSE)
-            if not done and fails < 2:
-                out.append(("minutes-kr.yml", {}))
-
     # 2) 미국 매일 수집: 화~토(뉴욕 월~금 장 다음 날) 06:30 ~ 13:30 (뉴욕 날짜가 바뀌기 전). 12-01: 06:45→06:30(06:58 에야 구조돼 요약이 07:37 에 나옴)
     if 1 <= wd <= 5 and 6 * 60 + 30 <= t <= 13 * 60 + 30 and "daily.yml" not in active:
         done, fails = attempts(rows, "매일", "US", day)
         if not done and fails < 2:
             out.append(("daily.yml", {"market": "US", "limit": "0"}))
-
-    # 2-2) 미국 분봉(12-08): 06:25 예약이 빠지면 미국 매일이 끝난 뒤(07:38 쯤) 아침 덩어리(08:00 전)에 한 번 더 건다.
-    #      미국 분봉은 약 1년치를 다시 받을 수 있어 못 건 날이 있어도 자료는 안 사라지지만, 구간 밖(08시 이후)엔 안 건다.
-    #      짧게(budget 10분) 돌려 시간이 모자라면 열쇠를 저장하고 다음 실행이 잇는다.
-    if 1 <= wd <= 5 and 6 * 60 + 30 <= t <= 7 * 60 + 55 and not {"daily.yml", "minutes.yml"} & set(active):
-        if attempts(rows, "매일", "US", day)[0]:
-            done, fails = attempts(rows, "분봉", "US", day)
-            if not done and fails < 2:
-                out.append(("minutes.yml", {"budget": "10"}))
 
     kr_pending = any(w == "daily.yml" and i.get("market") == "KR" for w, i in out)
     rep_busy = "report.yml" in active

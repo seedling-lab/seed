@@ -1,0 +1,21 @@
+name: minutes-delete
+# 드라이브 13_분봉 폴더 전체 삭제 (손으로 돌림, 휴지통으로 보냄). 사용자 지시 12-08.
+on: workflow_dispatch
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+      - name: 13_분봉 삭제
+        run: |
+          R="seed:seed자료/13_분봉"
+          echo "삭제 전"; rclone size --fast-list "$R"
+          rclone purge "$R" --drive-use-trash=true
+          echo "삭제 후"; rclone lsf "seed:seed자료" | sort

@@ -17,5 +17,9 @@ jobs:
         run: |
           R="seed:seed자료/13_분봉"
           echo "삭제 전"; rclone size --fast-list "$R"
-          rclone purge "$R" --drive-use-trash=true
-          echo "삭제 후"; rclone lsf "seed:seed자료" | sort
+          # purge 는 앱이 안 만든 항목이 섞이면 통째로 거절 → 파일을 하나씩 지우고 빈 폴더를 정리
+          rclone delete "$R" --drive-use-trash=true --transfers 4 --stats-one-line 2>&1 | tail -3 || true
+          rclone rmdirs "$R" --leave-root=false 2>&1 | tail -3 || true
+          echo "삭제 후 남은 것"; rclone size --fast-list "$R" 2>&1 | tail -3 || true
+          rclone lsf -R "$R" 2>&1 | head -20 || true
+          rclone lsf "seed:seed자료" | sort

@@ -1,0 +1,15 @@
+name: probe-dart
+# DART 공식 API 호출 시험 (손으로 돌림, 읽기만, 호출 약 150건)
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python3 -m seed.probe_dart

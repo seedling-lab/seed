@@ -1,0 +1,45 @@
+name: drive-report
+# 드라이브 폴더별 용량·파일 수·날짜 범위 조사 (손으로 돌림, 읽기만 함)
+on: workflow_dispatch
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+      - name: 목록 받기
+        run: |
+          rclone lsjson -R --files-only --fast-list "seed:seed자료" > a.json
+          rclone lsjson -R --files-only --fast-list "seed:리서치자료" > b.json
+      - name: 폴더별 정리
+        run: |
+          python3 - <<'PY'
+          import json, re, collections
+          def run(fn, label, depth):
+              items = json.load(open(fn))
+              g = collections.defaultdict(list)
+              for it in items:
+                  parts = it["Path"].split("/")
+                  key = "/".join(parts[:depth]) if len(parts) > depth else parts[0]
+                  g[key].append(it)
+              print("=====", label, "파일", len(items))
+              for k in sorted(g):
+                  v = g[k]
+                  size = sum(i["Size"] for i in v) / 2**20
+                  dates = []
+                  for i in v:
+                      m = re.findall(r"(20\d\d-\d\d-\d\d)", i["Path"])
+                      dates += m
+                  yrs = sorted({y for i in v for y in re.findall(r"/(20\d\d)/", "/" + i["Path"])})
+                  mt = sorted(i["ModTime"][:10] for i in v)
+                  print(f"{k} | {len(v)}개 | {size:,.1f}MB | 이름날짜 {min(dates) if dates else '-'}~{max(dates) if dates else '-'} | 연폴더 {yrs[0] if yrs else '-'}~{yrs[-1] if yrs else '-'} | 올린날 {mt[0]}~{mt[-1]} | 예 {v[0]['Path'][:70]}")
+          run("a.json", "seed자료", 1)
+          run("b.json", "리서치자료", 1)
+          run("b.json", "리서치자료 2단", 2)
+          PY

@@ -1,0 +1,47 @@
+name: drive-peek
+# 드라이브에 실제 저장된 자료의 열 이름·채워진 비율·기간을 본다 (손으로 돌림, 읽기만, 값은 안 찍음)
+on: workflow_dispatch
+jobs:
+  peek:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+      - name: 들여다보기
+        run: |
+          R="seed:seed자료"
+          mkdir -p p
+          rclone lsf "$R/01_그날상태/KR/2026" | grep 2026-12-08 | tee p/state_list.txt
+          for f in $(cat p/state_list.txt | tr -d '\r'); do rclone copyto "$R/01_그날상태/KR/2026/$f" "p/$f"; done
+          rclone copyto "$R/03_투자자·프로그램/KR/082850_우리바이오.csv" p/inv.csv
+          rclone copyto "$R/04_재무/KR/037440_희림.csv" p/fin.csv
+          rclone lsf "$R/04_재무/KR" | head -3
+          rclone lsf "$R/02_일봉/KR" | head -3
+          rclone copyto "$R/02_일봉/KR/037440.csv" p/day.csv || true
+          python3 - <<'PY'
+          import csv, glob, os
+          def peek(fn, datecols=()):
+              try:
+                  rows = list(csv.reader(open(fn, encoding="utf-8-sig")))
+              except Exception as e:
+                  print("읽기 실패", fn, e); return
+              if not rows: print(fn, "빈 파일"); return
+              h, body = rows[0], rows[1:]
+              print(f"== {os.path.basename(fn)} | 행 {len(body)} | 열 {len(h)}")
+              for i, c in enumerate(h):
+                  vals = [r[i] for r in body if i < len(r)]
+                  ne = [v for v in vals if v.strip() not in ("", "0", "0.0")]
+                  extra = ""
+                  if c in datecols and vals:
+                      dv = sorted(v for v in vals if v)
+                      extra = f" 기간 {dv[0]}~{dv[-1]}"
+                  print(f"  {c} | 채움 {len(ne)}/{len(vals)}{extra}")
+          for f in sorted(glob.glob("p/*.csv")):
+              peek(f, datecols=("날짜","일자","기준일","결산년월","영업일자","기준년월","stac_yymm","stck_bsop_date"))
+          PY

@@ -115,3 +115,4 @@ jobs:
           python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log /tmp/log.csv --out "q/최신_${K}_수치.md" $PLAN
           rclone copyto "q/패널_$M.parquet" "seed:seed자료/12_퀀트/패널_$M.parquet" -v 2>&1 | grep -E 'Copied|ERROR' || true
           rclone copyto "q/최신_${K}_수치.md" "seed:seed자료/12_퀀트/최신_${K}_수치.md" -v 2>&1 | grep -E 'Copied|ERROR' || true
+          [ -f "q/최신_${K}_수치.json" ] && rclone copyto "q/최신_${K}_수치.json" "seed:seed자료/12_퀀트/최신_${K}_수치.json" -v 2>&1 | grep -E 'Copied|ERROR' || true

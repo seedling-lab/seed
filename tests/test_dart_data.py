@@ -77,3 +77,19 @@ def test_fin_periods_skip_future_annual():
     from datetime import date
     ps = d.fin_periods(date(2026, 12, 9))
     assert (2026, "11011") not in ps and (2026, "11013") in ps and (2021, "11011") in ps
+
+
+def test_prefetch_uses_cache_and_counts():
+    from seed import dart_data as d
+    api = d.Api("k", gap=0, max_calls=0)
+    seen = []
+
+    def fake(path, **params):
+        api._wait()
+        seen.append(params["n"])
+        return b'{"status":"000","list":[]}'
+    api._fetch = fake
+    api.prefetch([("x.json", {"n": i}) for i in range(5)], workers=3)
+    assert api.calls == 5
+    st, rows, _ = api.json("x.json", n=3)
+    assert st == "000" and api.calls == 5 and sorted(seen) == [0, 1, 2, 3, 4]

@@ -18,6 +18,8 @@ import argparse
 import csv
 import io
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import subprocess
@@ -198,17 +200,46 @@ class Api:
         self.calls, self._last = 0, 0.0
         self.status = {}
         self.net_sec = 0.0
+        self._lock = threading.Lock()
+        self.cache = {}
 
     def _wait(self):
-        if self.max_calls and self.calls >= self.max_calls:
-            raise Quota("실행 호출 한도")
-        self.calls += 1
-        w = self._last + self.gap - time.time()
-        if w > 0:
-            time.sleep(w)
-        self._last = time.time()
+        with self._lock:
+            if self.max_calls and self.calls >= self.max_calls:
+                raise Quota("실행 호출 한도")
+            self.calls += 1
+            w = self._last + self.gap - time.time()
+            if w > 0:
+                time.sleep(w)
+            self._last = time.time()
+
+    @staticmethod
+    def _key(path, params):
+        return (path, tuple(sorted(params.items())))
+
+    def prefetch(self, reqs, workers=12):
+        """[(path, params)] 를 동시에 호출해 캐시에 담는다(DART 응답이 호출당 수 초라 순차로는 너무 느림).
+        호출 간격(gap)은 그대로 지켜진다. 오류는 꺼낼 때 다시 던진다."""
+        def one(rq):
+            path, params = rq
+            try:
+                return self._key(path, params), (self._fetch(path, **params), None)
+            except Exception as e:  # noqa: BLE001
+                return self._key(path, params), (None, e)
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            for k, v in ex.map(one, reqs):
+                self.cache[k] = v
 
     def raw(self, path, **params):
+        k = self._key(path, params)
+        if k in self.cache:
+            b, e = self.cache.pop(k)
+            if e:
+                raise e
+            return b
+        return self._fetch(path, **params)
+
+    def _fetch(self, path, **params):
         self._wait()
         q = urllib.parse.urlencode(dict(params, crtfc_key=self.key))
         for attempt in range(4):
@@ -477,6 +508,8 @@ def stage_fin(api, store, cm, code, today, periods=None, full=True):
     rel = f"재무전체/{code}.csv"
     got = {}
     stat = []
+    api.prefetch([("fnlttSinglAcntAll.json", dict(corp_code=cc, bsns_year=str(y), reprt_code=rp, fs_div=fs))
+                  for y, rp in periods for fs in ("CFS", "OFS")])
     for y, rp in periods:
         for fs in ("CFS", "OFS"):
             st, rows, _ = api.json("fnlttSinglAcntAll.json", corp_code=cc, bsns_year=str(y), reprt_code=rp, fs_div=fs)
@@ -505,6 +538,7 @@ def stage_periodic(api, store, cm, code, ep, today, years=None):
     years = years or list(range(START_YEAR, datetime.now(KST).year))
     stat = []
     folder = DS2_NAME[ep]
+    api.prefetch([(ep + ".json", dict(corp_code=cc, bsns_year=str(y), reprt_code="11011")) for y in years])
     for y in years:
         st, rows, _ = api.json(ep + ".json", corp_code=cc, bsns_year=str(y), reprt_code="11011")
         if st not in ("000", "013"):

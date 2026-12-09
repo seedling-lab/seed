@@ -25,28 +25,29 @@ def main():
     today_d = datetime.now(KST).date()
     cand, tick = scan_disclosures("seed:seed자료", today_d)
     out = sorted(c for c in tick if c not in cm)
-    print(f"최근 5년 공시에 나온 종목 {len(tick)}개 중 지금 상장 목록(DART 고유번호 기준 {len(cm)}개)에 없는 종목 {len(out)}개")
-    cls = collections.Counter(tick[c][2] for c in out)
-    print("  법인구분별:", dict(cls))
-    daily = {n.split("_")[0] for n in lsf(f"{R}/02_일봉/KR")}
-    have = [c for c in out if c in daily]
-    print(f"  그 중 우리 일봉 파일이 있는 종목 {len(have)}개 · 없는 종목 {len(out) - len(have)}개")
-    # 폐지 관련 공시 제목
-    cat_codes = {k: set() for k, _ in CATS}
+    print(f"최근 5년 공시에 종목코드가 적힌 종목 {len(tick)}개 중 지금 상장 목록({len(cm)}개)에 없는 종목 {len(out)}개")
+    listed_cc = {v["고유번호"] for v in cm.values()}
+    blank = {}   # 종목코드 없는 공시: 고유번호 -> 법인구분
+    names = collections.defaultdict(list)
     for dp, _, fs in os.walk("dart_cand"):
         for fn in fs:
             with open(os.path.join(dp, fn), encoding="utf-8-sig") as f:
                 for r in csv.DictReader(f):
                     sc = (r.get("종목코드") or "").strip()
-                    if sc in out:
+                    cc = (r.get("고유번호") or "").strip()
+                    if not sc and cc and cc not in listed_cc:
+                        blank[cc] = r.get("법인구분", "")
                         nm = r.get("보고서명") or ""
                         for k, pat in CATS:
                             if re.search(pat, nm):
-                                cat_codes[k].add(sc)
-    for k, v in cat_codes.items():
-        print(f"  폐지·변경 종목 중 '{k}' 공시가 있는 종목 {len(v)}개")
-    last = collections.Counter(tick[c][3][:4] for c in out)
-    print("  마지막 공시 연도 분포:", dict(sorted(last.items())))
+                                names[k].append(cc)
+    cls = collections.Counter(blank.values())
+    print(f"종목코드 없는 공시를 낸 고유번호 {len(blank)}개 (지금 상장 목록에 없음) · 법인구분별 {dict(cls)}")
+    for k, _ in CATS:
+        cs = set(names[k])
+        print(f"  그 중 '{k}' 공시가 있는 고유번호 {len(cs)}개 (유가증권·코스닥·코넥스 구분 {sum(1 for c in cs if blank[c] in ('유가증권','코스닥','코넥스'))}개)")
+    days = collections.Counter()
+    print("  (법인구분 값이 '기타'면 비상장·폐지 후 구분 불가)")
     return 0
 
 

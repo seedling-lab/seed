@@ -418,6 +418,21 @@ def plan_score(f, U, d):
     return sc.drop(index=[c for c in sc.index if c in ex]), ex
 
 
+def plan_parts(f, U, d, groups=None, overlay="sue"):
+    """새 방식 점수의 구성 요소(보고서 표시용, 점수 계산은 recheck.combo 그대로): 축별 백분위(0~1)와 실적(F18) 백분위.
+    축에 쓸 값이 하나도 없으면 NaN. 실적 가산은 값이 50개 이상인 날만."""
+    groups = groups or PLAN_AXES
+    u = U.loc[d]
+    cols = {}
+    for i, g in enumerate(groups):
+        rk = [f[k].loc[d][u].rank(pct=True) for k in g if k in f]
+        cols[f"ax{i + 1}"] = pd.concat(rk, axis=1).mean(axis=1, skipna=True) if rk else pd.Series(dtype=float)
+    out = pd.DataFrame(cols)
+    o = f[overlay].loc[d][u].dropna() if overlay in f else pd.Series(dtype=float)
+    out["bonus"] = o.rank(pct=True).reindex(out.index) if len(o) >= 50 else np.nan
+    return out
+
+
 def plan_history(f, U, fwd, dates):
     """새 방식 과거 성적(walk_forward 와 같은 모양, 비용 COST 매회 차감)."""
     rows = []
@@ -551,6 +566,19 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
         if market == "KR" and why_not:
             L += [f"> 국내 새 방식을 못 써서 예전 방식으로 냄: {why_not}", ""]
     picks = sc.head(PICKS)
+    # 보고서 v2 용 구조화 값(마크다운과 같은 문자열을 그대로 담는다 — 숫자는 한 곳에서만 계산)
+    prev_pick, prev_date = {}, ""
+    if len(log) and "date" in log:
+        lp = log[log["date"] < d]
+        if "kind" in lp:
+            lp = lp[lp["kind"].fillna("pick") == "pick"]
+        if len(lp) and "rank" in lp and "score" in lp:
+            prev_date = str(lp["date"].max())
+            prev_pick = {str(r.code): (r.rank, r.score) for r in lp[lp["date"] == lp["date"].max()].itertuples() if pd.notna(r.rank)}
+    parts = plan_parts(plan, U, d) if plan is not None else None
+    D = {"asof": str(d), "market": market, "plan": plan is not None, "plan_name": PLAN_NAME if plan is not None else "",
+         "keys": list(keys), "weak": bool(weak), "cost": COST, "H": H, "top_pct": int(TOP * 100), "n_universe": int(U.loc[d].sum()),
+         "n_scored": int(len(sc)), "n_excluded": int(len(excl)), "picks": [], "prev_date": prev_date}
     if len(picks):
         cols = ["순위", "종목", "코드", "종가", "5일 등락", "20일 등락", "1년 등락", "1년 최고가 대비"] + (["외국인 순매수", "기관 순매수"] if market == "KR" else []) + ["점수"]
         L += ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
@@ -563,6 +591,15 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
                 row += [sg(f["frg20"][code].iloc[-1] * 100), sg(f["ins20"][code].iloc[-1] * 100)]
             row.append(f"{s * 100:.0f}")
             L.append("| " + " | ".join(row) + " |")
+            pk = {"rank": i, "name": names.get(code, code), "code": code, "cells": row[3:], "score": f"{s * 100:.0f}",
+                  "days": int(C[code].notna().sum())}
+            if parts is not None and code in parts.index:
+                a1, a2, bn = parts.loc[code, "ax1"], parts.loc[code, "ax2"], parts.loc[code, "bonus"]
+                pk.update(ax1=None if not np.isfinite(a1) else round(float(a1) * 100), ax2=None if not np.isfinite(a2) else round(float(a2) * 100),
+                          bonus=None if not np.isfinite(bn) else round(float(bn) * 100))
+            if code in prev_pick:
+                pk["prev"] = {"rank": int(prev_pick[code][0]), "score": float(prev_pick[code][1])}
+            D["picks"].append(pk)
     else:
         L.append("통과한 신호가 없어 순위 없음.")
     L += ["", "**표 읽는 법:** +는 올랐다, −는 내렸다는 뜻입니다. 5일 등락은 5거래일 전보다, 20일 등락은 20거래일 전보다 얼마나 올랐나입니다. "
@@ -579,16 +616,19 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
     L += [f"## 2. 새로 들어온 종목 / 빠진 종목", "",
           f"기록용 약속입니다(주문은 내지 않음). 상위 {PICKS}에 **처음 들어오면 '들어옴'**, {H}거래일이 지났거나 순위가 아래 20% 밖으로 밀리면 **'빠짐'**으로 적습니다.", "",
           f"오늘 결과: **그대로 있는 종목 {len(keep)}개 · 새로 들어옴 {len(new)}개 · 빠짐 {len(exits)}개**", ""]
+    D["keep_n"], D["new"], D["exits"] = len(keep), [], []
     if new:
         L += ["| 들어옴 | 종목 | 코드 | 종가 | 오늘 순위 |", "|---|---|---|---|---|"]
         rk = {c: i for i, c in enumerate(sc.head(PICKS).index, 1)}
         for c in new:
             L.append(f"| ▲ | {names.get(c, c)} | {c} | {C[c].iloc[-1]:,.{dec}f} | {rk[c]} |")
+            D["new"].append({"name": names.get(c, c), "code": c, "close": f"{C[c].iloc[-1]:,.{dec}f}", "rank": rk[c]})
         L.append("")
     if exits:
         L += ["| 빠짐 | 종목 | 코드 | 들어온 날 | 지난 기간 | 그동안 등락 | 이유 |", "|---|---|---|---|---|---|---|"]
         for c, ed, n, ret, why in sorted(exits, key=lambda x: -x[2]):
             L.append(f"| ▼ | {names.get(c, c)} | {c} | {ed} | {n}일 | {sg(ret)} | {why} |")
+            D["exits"].append({"name": names.get(c, c), "code": c, "since": str(ed), "days": int(n), "ret": sg(ret), "why": why})
         L.append("")
 
     # 3. 신호 성적
@@ -598,11 +638,15 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
         L += ["> **주의:** 이 표는 옛 기준 7개만 따로 잰 참고표입니다. 오늘 순위는 1절의 새 점수로 매겼고, 새 점수에 쓰인 F06·F17·F18·F19는 이 표에 없습니다. "
               "새 점수의 성적은 바로 아래 4절에 있습니다.", ""]
     L += ["| 기준 | 쓰임 | 횟수 | 평균 더 번 정도 | 이긴 비율 | 우연이 아닐 정도(t) | 최근 1년 | 최근 3년 |", "|---|---|---|---|---|---|---|---|"]
+    D["signals"], D["sig_period"] = [], f"{E.index[0]} ~ {E.index[-1]}"
     for k in E:
         s, s1, s3 = stats(E[k]), stats(E[k].iloc[-13:]), stats(E[k].iloc[-38:])
         L.append(f"| {NAME[k]} | {('● 새 점수의 일부' if plan is not None else ('△ 씀(약함)' if weak else '● 씀')) if k in keys else ''} | {s['n']} | {sg(s['mean'], 2)} | "
                  f"{(str(round(s['hit'])) + '%') if np.isfinite(s['hit']) else '—'} | {sg(s['t'], 1, pct=False)} | "
                  f"{sg(s1['mean'], 2)} | {sg(s3['mean'], 2)} |")
+        D["signals"].append({"name": NAME[k], "used": k in keys, "n": int(s["n"]), "mean": sg(s["mean"], 2),
+                             "hit": (str(round(s["hit"])) + "%") if np.isfinite(s["hit"]) else "—", "t": sg(s["t"], 1, pct=False),
+                             "r1": sg(s1["mean"], 2), "r3": sg(s3["mean"], 2)})
     L += ["", "**읽는 법:** '평균 더 번 정도'는 한 번(20거래일)당 전체 평균보다 몇 %p 더 올랐나(+면 더 올랐다), '이긴 비율'은 전체 평균을 이긴 횟수의 비율(50%면 동전 던지기 수준), "
           "'우연이 아닐 정도(t)'는 클수록 우연이 아닐 가능성이 큽니다(2 이상이면 우연일 가능성이 낮음). "
           + ("● 표시는 새 점수 안에 이 기준이 들어 있다는 뜻입니다." if plan is not None
@@ -627,6 +671,11 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
               f"| 전체 평균을 이긴 횟수 비율 | {s['hit']:.0f}% | |",
               f"| 가장 나빴던 한 번 | {sg(w['top'].min())} | {sg(w['all'].min())} |",
               f"| 최근 1년, 한 번당 전체 평균보다 더 번 정도 | {sg(exc.iloc[-13:].mean(), 2)} | |", ""]
+        D["perf"] = {"first": str(w.index[0]), "last": str(w.index[-1]), "n": int(len(w)),
+                     "annual_top": sg((cum_t ** (1 / yrs) - 1) * 100), "annual_all": sg((cum_a ** (1 / yrs) - 1) * 100),
+                     "per_top": sg(w["top"].mean(), 2), "per_all": sg(w["all"].mean(), 2), "per_exc": sg(exc.mean(), 2),
+                     "hit": f"{s['hit']:.0f}%", "worst_top": sg(w["top"].min()), "worst_all": sg(w["all"].min()),
+                     "recent_exc": sg(exc.iloc[-13:].mean(), 2), "recent_n": int(min(13, len(exc)))}
 
     # 5. 실전 기록
     tr = track(log, C, market, d)
@@ -634,9 +683,12 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
           f"예전에 보고서에서 뽑은 상위 {PICKS}개가 오늘 종가까지 얼마나 올랐는지를 전체 종목 평균과 견준 표입니다.", ""]
     if tr:
         L += ["| 뽑은 날 | 그 뒤 지난 거래일 | 종목 수 | 뽑은 종목 평균 | 전체 종목 평균 | 차이 | 오른 종목 비율 |", "|---|---|---|---|---|---|---|"]
+        D["track"] = []
         for dd, n, m, a, b, h in tr[:15]:
             L.append(f"| {dd} | {n} | {m} | {sg(a)} | {sg(b)} | {sg(a - b)} | {h:.0f}% |")
+            D["track"].append({"date": str(dd), "days": int(n), "n": int(m), "mine": sg(a), "all": sg(b), "diff": sg(a - b), "up": f"{h:.0f}%"})
         most = max(x[1] for x in tr)
+        D["track_most"] = int(most)
         if most < H:
             L += ["", f"> **아직 판단하기 이릅니다.** 가장 오래된 기록도 {most}거래일뿐이고, 점수는 {H}거래일 단위로 쟀습니다. {H}거래일 넘게 쌓일 때까지 이 표로 점수가 맞다 틀리다를 말할 수 없습니다."]
     else:
@@ -656,6 +708,13 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
         log.to_csv(log_path, index=False)
     with open(out_md, "w", encoding="utf-8") as fh:
         fh.write("\n".join(L) + "\n")
+    try:  # 보고서 v2 용 구조화 값(마크다운 옆에 .json). 실패해도 기존 흐름은 그대로.
+        import json as _json
+        D.setdefault("track", [])
+        with open(os.path.splitext(out_md)[0] + ".json", "w", encoding="utf-8") as fh:
+            _json.dump(D, fh, ensure_ascii=False)
+    except Exception as e:  # noqa: BLE001
+        print("구조화 값 저장 실패(무시):", repr(e))
     print(f"분석 {market}: 자료 {d} · {'새 방식' if plan is not None else '신호 ' + str(keys)} · 상위 {len(picks)}"
           + (f" · 새 방식 못 씀: {why_not}" if market == "KR" and plan is None and why_not else ""))
     return "\n".join(L)

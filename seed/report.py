@@ -365,6 +365,8 @@ def main(argv=None):
     ap.add_argument("--prev", default="", help="직전 발송완료.txt(빈 칸 연속 감시)")
     ap.add_argument("--quant", default="", help="12_퀀트 수치 md 파일들(쉼표) — 주면 수치만 보고서")
     ap.add_argument("--force", action="store_true", help="발송완료 기록이 있어도 다시 보냄")
+    ap.add_argument("--layout", default="legacy", choices=["legacy", "v2"], help="수치 보고서 모양: legacy(기존 정상 운영판) / v2(개선판 — 시험·승인 뒤 사용)")
+    ap.add_argument("--oos", default="", help="표본외 검증 결과 md(v2 의 Ⅴ에 사용)")
     a = ap.parse_args(argv)
     d = a.dir
     os.makedirs(d, exist_ok=True)
@@ -467,10 +469,28 @@ def main(argv=None):
     return 0
 
 
+def numbers_v2(a, sm):
+    """개선판(v2) HTML. 구조화 값(.json)이 없거나 읽을 수 없으면 예외 → 호출부가 기존 모양으로 되돌림."""
+    from seed import report_v2
+    first = [x for x in a.quant.split(",") if x][0]
+    jp = os.path.splitext(first)[0] + ".json"
+    with open(jp, encoding="utf-8") as fh:
+        D = json.load(fh)
+    oos = open(a.oos, encoding="utf-8").read() if a.oos and os.path.exists(a.oos) else ""
+    kr = next((t for t in sm if "국내" in t[:120]), sm[0] if sm else "")
+    return report_v2.build_html(a.date, D, kr, oos)
+
+
 def send_numbers(a, d, qm, sm):
     k = kind_of(a.date) or "매일"
     pdf = a.pdf or os.path.join(d, f"seed_수치보고_{a.date}.pdf")
-    to_pdf(numbers_html(a.date, qm, sm), pdf)
+    html_text = None
+    if getattr(a, "layout", "legacy") == "v2":
+        try:
+            html_text = numbers_v2(a, sm)
+        except Exception as e:  # noqa: BLE001 — 개선판이 안 되면 기존 정상 운영판으로
+            print("개선판(v2) 실패 — 기존 모양으로:", repr(e))
+    to_pdf(html_text or numbers_html(a.date, qm, sm), pdf)
     print("PDF:", pdf)
     if a.no_mail:
         return 0

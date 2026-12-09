@@ -149,7 +149,7 @@ jobs:
             PLAN="--info q/종목정보_$M.csv --fin fin --idx info/idx.csv"
           fi
           python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log "q/추천기록_$M.csv" --out "q/최신_${K}_수치.md" $PLAN
-          mkdir -p q/날짜 && cp "q/최신_${K}_수치.md" "q/날짜/${D}_${K}_수치.md"
+          mkdir -p q/날짜 && cp "q/최신_${K}_수치.md" "q/날짜/${D}_${K}_수치.md"; [ -f "q/최신_${K}_수치.json" ] && cp "q/최신_${K}_수치.json" "q/날짜/${D}_${K}_수치.json" || true
           rclone copy q "$Q" -v 2>&1 | grep -E 'Copied|ERROR' || true
       - name: 투자자·프로그램 매일 (국내, 최근 10일 — 12-02 뒤 빈 날도 채움)
         if: hashFiles('TRADE_DATE') != '' && steps.pick.outputs.market == 'KR' && steps.pick.outputs.limit == '0'

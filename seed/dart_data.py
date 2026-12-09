@@ -80,11 +80,15 @@ DS2 = [
     ("accnutAdtorNmNdAdtOpinion", "감사의견", 2), ("outcmpnyDrctrNdChangeSttus", "사외이사", 2),
     ("unrstExctvMendngSttus", "미등기임원보수", 2), ("adtServcCnclsSttus", "감사용역", 2),
     ("pssrpCptalUseDtls", "공모자금사용", 2), ("prvsrpCptalUseDtls", "사모자금사용", 2),
+    # 12-09 시험 호출로 이름·응답 확인(status 000, 삼성전자 2024 사업보고서)
+    ("hmvAuditAllSttus", "이사감사전체보수", 2), ("hmvAuditIndvdlBySttus", "이사감사개인별보수", 2),
+    ("indvdlByPay", "개인별보수5억이상", 2), ("detScritsIsuAcmslt", "채무증권발행실적", 2),
+    ("newCaplScritsNrdmpBlce", "신종자본증권미상환", 2), ("cndlCaplScritsNrdmpBlce", "조건부자본증권미상환", 2),
+    ("accnutAdtorNonAdtServcCnclsSttus", "비감사용역", 2),
+    ("drctrAdtAllMendngSttusGmtsckConfmAmount", "이사감사보수승인금액", 2),
+    ("drctrAdtAllMendngSttusMendngPymntamtTyCl", "이사감사보수유형별", 2),
 ]
-# 이름만 확인 못 한 것(시험 모드에서 상태만 본다, 수집 대상 아님)
-DS2_UNVERIFIED = ["hmvAuditAllSttus", "hmvAuditIndvdlBySttus", "indvdlByPay", "detScritsIsuAcmslt",
-                  "newCaplScritsNrdmpBlce", "cndlCaplScritsNrdmpBlce", "accnutAdtorNonAdtServcCnclsSttus",
-                  "drctrAdtAllMendngSttusGmtsckConfmAmount", "drctrAdtAllMendngSttusMendngPymntamtTyCl"]
+DS2_UNVERIFIED = []  # 이름 확인이 끝나 비움
 DS2_NAME = {e: k for e, k, _ in DS2}
 
 # DS005 주요사항보고: 보고서명 키워드 → endpoint (긴 키워드 먼저 맞춘다)

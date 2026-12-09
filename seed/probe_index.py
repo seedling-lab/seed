@@ -13,8 +13,8 @@ R = "seed:seed자료/05_시장"
 
 
 def index_codes():
-    r = subprocess.run(["rclone", "lsf", "-R", "--include", "*국내지수.csv", R], capture_output=True, text=True)
-    files = sorted(x for x in r.stdout.split("\n") if x.strip())
+    r = subprocess.run(["rclone", "lsf", "-R", "--files-only", "--include", "*국내지수.csv", R], capture_output=True, text=True)
+    files = sorted(x for x in r.stdout.split("\n") if x.strip().endswith("_국내지수.csv"))
     print(f"파일 후보 {len(files)}개 · 마지막 {files[-1] if files else '없음'} · rclone 오류 {r.stderr.strip()[:120] or '없음'}", flush=True)
     last = files[-1]
     b = subprocess.run(["rclone", "cat", f"{R}/{last}"], capture_output=True).stdout.decode("utf-8", "replace")

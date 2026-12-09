@@ -1,0 +1,19 @@
+name: probe-delist
+# 상장폐지·코드변경 종목 점검 (손으로 돌림, 읽기만, DART 호출 1건). 로그에는 건수만.
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: tools/rclone_setup.sh
+      - env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python3 -m seed.probe_delist

@@ -378,8 +378,13 @@ def fetch_corpcodes(api):
     return out
 
 
-def stage_corp(api, store, today):
+def stage_corp(api, store, today, extra=None):
     cm = fetch_corpcodes(api)
+    for c in cm.values():
+        c["상장상태"] = "상장"
+    for sc, (cc, nm, cls, last) in (extra or {}).items():
+        if sc not in cm and cc:
+            cm[sc] = {"고유번호": cc, "종목코드": sc, "회사명": nm, "수정일": "", "상장상태": "폐지·변경(공시 기준)", "마지막공시일": last}
     rel = "기업/고유번호.csv"
     old = {r["종목코드"]: r for r in store._load(rel)}
     chg = []
@@ -393,7 +398,8 @@ def stage_corp(api, store, today):
                 if o.get(k) and o.get(k) != c[k]:
                     chg.append({"수집일": today, "출처": "corpCode.xml", "종목코드": sc, "고유번호": c["고유번호"],
                                 "항목": k, "이전값": o.get(k), "새값": c[k]})
-        rows.append({"수집일": today, "출처": "OpenDART/corpCode.xml", **c, "최초수집일": first or today})
+        src = "OpenDART/corpCode.xml" if c.get("상장상태") == "상장" else "07_공시/KR 공시목록(고유번호)"
+        rows.append({"수집일": today, "출처": src, **c, "최초수집일": first or today})
     for sc, o in old.items():  # 목록에서 사라진 종목(상장폐지·코드변경 등) 기록
         if sc not in cm:
             chg.append({"수집일": today, "출처": "corpCode.xml", "종목코드": sc, "고유번호": o.get("고유번호", ""),
@@ -506,30 +512,34 @@ def stage_periodic(api, store, cm, code, ep, today, years=None):
 
 
 # ---------------------------------------------------------------- 주요사항 후보(공시 목록에서)
-def event_candidates(dest, today_d, local_only=False):
-    """07_공시/KR 일별 파일(드라이브)에서 주요사항 보고서명이 있는 (종목코드, endpoint) 후보를 모은다. 호출 0."""
+def scan_disclosures(dest, today_d, local_only=False):
+    """07_공시/KR 일별 파일(드라이브)에서 호출 없이 두 가지를 모은다.
+    cand: 주요사항 보고서명이 있는 (종목코드, endpoint) / tick: 공시에 나온 모든 종목 {코드: (고유번호, 회사명, 법인구분, 마지막공시일)}."""
     tmp = "dart_cand"
     os.makedirs(tmp, exist_ok=True)
-    cand, unmapped = set(), {}
+    cand, tick = set(), {}
     if local_only:
-        return cand, unmapped
+        return cand, tick
     for y in range(START_YEAR, today_d.year + 1):
         subprocess.run(["rclone", "copy", f"{dest}/07_공시/KR/{y}", os.path.join(tmp, str(y)),
                         "--include", "*_공시.csv", "--transfers", "8"], capture_output=True)
     for dp, _, fs in os.walk(tmp):
-        for fn in fs:
+        for fn in sorted(fs):
             if fn < "2021-12-01":
                 continue
             with open(os.path.join(dp, fn), encoding="utf-8-sig") as f:
                 for r in csv.DictReader(f):
                     sc = (r.get("종목코드") or "").strip()
-                    nm = r.get("보고서명") or ""
                     if not sc:
                         continue
-                    m = map_event(nm)
+                    d = fn[:10]
+                    t = tick.get(sc)
+                    if not t or d >= t[3]:
+                        tick[sc] = ((r.get("고유번호") or "").strip(), (r.get("회사명") or "").strip(), r.get("법인구분", ""), d)
+                    m = map_event(r.get("보고서명") or "")
                     if m:
                         cand.add((sc, m[0]))
-    return cand, unmapped
+    return cand, tick
 
 
 def recent_filings(dest, today_d, days=10):
@@ -609,12 +619,16 @@ def run(a):
     plan = [p for p in a.plan.split(",") if p]
     summary = {"실행호출": 0, "끝낸단위": {}, "실패": {}, "갱신": {}}
 
+    cand, tick = (set(), {})
+    if not local and a.mode != "update" and ("events" in plan or a.with_delisted):
+        cand, tick = scan_disclosures(DEST, today_d, local)
     try:
-        cm, nchg = stage_corp(api, store, today)
+        cm, nchg = stage_corp(api, store, today, tick if a.with_delisted else None)
     except Exception as e:  # noqa: BLE001
         log(f"고유번호 받기 실패 {type(e).__name__}")
         return 1
-    log(f"고유번호: 상장 {len(cm)}개, 변경 기록 {nchg}건")
+    n_del = sum(1 for c in cm.values() if c.get("상장상태") != "상장")
+    log(f"고유번호: 전체 {len(cm)}개 (현재 상장 {len(cm) - n_del}, 폐지·변경 {n_del}), 변경 기록 {nchg}건")
     codes = sorted(cm)
     if a.only:
         codes = [c for c in codes if c in set(a.only.split(","))]
@@ -640,10 +654,8 @@ def run(a):
         summary["갱신"] = {"정기보고서 회사": len(refresh_fin), "지분 회사": len(eq), "주요사항 단위": len(ev)}
         log(f"갱신 대상: {summary['갱신']}")
 
-    cand = set()
-    if "events" in plan and a.mode != "update":
-        cand, _ = event_candidates(DEST, today_d, local)
-        cand = {(c, e) for c, e in cand if c in cm}
+    cand = {(c, e) for c, e in cand if c in cm}
+    if cand:
         log(f"주요사항 후보(공시 목록 기준) {len(cand)}개 (회사×종류)")
 
     def flush(tag=""):
@@ -768,6 +780,7 @@ def main(argv=None):
     ap.add_argument("--only", default="", help="시험용: 종목코드 쉼표 목록")
     ap.add_argument("--days", type=int, default=10, help="갱신: 최근 며칠 공시를 볼지")
     ap.add_argument("--tier-max", type=int, default=2, dest="tier_max")
+    ap.add_argument("--no-delisted", dest="with_delisted", action="store_false", help="공시에만 나오는 폐지·변경 종목을 대상에서 뺀다")
     ap.add_argument("--local", action="store_true", help="드라이브 없이 로컬만(시험)")
     a = ap.parse_args(argv)
     if a.mode == "probe":

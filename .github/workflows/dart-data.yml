@@ -1,7 +1,11 @@
 name: dart-data
 # OpenDART 보완 수집(기업개황·정기보고서 주요정보·전체 재무·지분·주요사항) — seed/dart_data.py. 메리츠와 상관없어 따로 돈다.
-# 하루 DART 한도 약 2만 호출: 한 번 7,500 × 하루 2번 = 15,000 + 매일 공시 수집 약 50 + 시험 → 여유. (자동 예약은 시험 확인 뒤에 켠다)
+# 하루 DART 한도 약 2만 호출: 한 번 7,500 × 하루 2번 = 15,000 + 매일 공시 수집 약 50 + 시험 → 여유.
+# 시험(12-09): 동시 호출로 분당 약 100호출 → 7,500호출 약 75분. 자동은 1순위 자료(tier 1)만; 2순위는 사용자 결정 뒤.
 on:
+  schedule:
+    - cron: "40 17 * * *"   # 한국 02:40
+    - cron: "40 5 * * *"    # 한국 14:40
   workflow_dispatch:
     inputs:
       mode:
@@ -21,7 +25,10 @@ on:
         default: "7500"
       budget:
         description: "시간 예산(분)"
-        default: "100"
+        default: "110"
+      tier_max:
+        description: "정기보고서 항목 범위(1=핵심 8종, 2=전체 28종)"
+        default: "1"
 
 permissions:
   contents: read
@@ -50,7 +57,8 @@ jobs:
           python3 -m seed.dart_data "${{ inputs.mode || 'auto' }}" --out dart_data_out \
             --plan "${{ inputs.plan || 'company,equity,events,fin,periodic' }}" \
             --sample "${{ inputs.sample || '0' }}" --only "${{ inputs.only || '' }}" \
-            --max-calls "${{ inputs.max_calls || '7500' }}" --budget-min "${{ inputs.budget || '100' }}"
+            --max-calls "${{ inputs.max_calls || '7500' }}" --budget-min "${{ inputs.budget || '110' }}" \
+            --tier-max "${{ inputs.tier_max || '1' }}"
       - name: 저장 용량(건수·바이트만)
         if: always()
         run: |

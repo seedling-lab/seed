@@ -197,6 +197,7 @@ class Api:
         self.key, self.gap, self.max_calls = key, gap, max_calls
         self.calls, self._last = 0, 0.0
         self.status = {}
+        self.net_sec = 0.0
 
     def _wait(self):
         if self.max_calls and self.calls >= self.max_calls:
@@ -211,9 +212,12 @@ class Api:
         self._wait()
         q = urllib.parse.urlencode(dict(params, crtfc_key=self.key))
         for attempt in range(4):
+            t0 = time.time()
             try:
                 with urllib.request.urlopen(BASE + path + "?" + q, timeout=60) as r:
-                    return r.read()
+                    b = r.read()
+                    self.net_sec += time.time() - t0
+                    return b
             except urllib.error.HTTPError as e:
                 if e.code < 500 or attempt == 3:
                     raise
@@ -337,11 +341,13 @@ class Store:
             self.wrote += 1
         up = bool(self.dirty or extra_files)
         self.dirty.clear()
+        t_up = time.time()
         if up and not self.local_only:
             r = subprocess.run(["rclone", "copy", self.out, self.dest, "--transfers", "8", "--retries", "5"],
                                capture_output=True, text=True)
             if r.returncode != 0:
                 raise RuntimeError("드라이브 올리기 실패")
+            self.up_sec = getattr(self, "up_sec", 0.0) + time.time() - t_up
         # 회사별 큰 파일은 올린 뒤 메모리에서 뺀다
         for rel in [x for x in self.shards if x.startswith(drop_prefix)]:
             del self.shards[rel]
@@ -725,6 +731,8 @@ def run(a):
     left = len(build_queue(plan, codes, done, cand, a.tier_max)) if a.mode != "update" else 0
     summary["실행호출"] = api.calls
     summary["상태코드"] = api.status
+    summary["초_API응답"] = round(api.net_sec)
+    summary["초_드라이브올림"] = round(getattr(store, "up_sec", 0.0))
     summary["남은단위"] = left
     log("요약 " + json.dumps(summary, ensure_ascii=False))
     with open("DART_DATA_LEFT", "w") as f:

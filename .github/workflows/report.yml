@@ -199,7 +199,7 @@ jobs:
           QS=""
           for K in $REPORT_NAMES; do rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.md" "sum/${K}_수치.md" 2>/dev/null && QS="$QS,sum/${K}_수치.md"; rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.json" "sum/${K}_수치.json" 2>/dev/null || true; done
           rclone copyto "seed:seed자료/12_퀀트/표본외검증_KR/검증결과.md" sum/oos_KR.md 2>/dev/null || true
-          python3 -m seed.report send --dir work --date "$D" --trial --no-mail --preview --pdf "pv/미리보기_${D}.pdf" --summaries "${SUMS#,}" --quant "${QS#,}" --layout "${{ inputs.layout || 'legacy' }}" --oos sum/oos_KR.md
+          python3 -m seed.report send --dir work --date "$D" --trial --no-mail --preview --pdf "pv/미리보기_${D}_${{ inputs.layout || 'legacy' }}.pdf" --summaries "${SUMS#,}" --quant "${QS#,}" --layout "${{ inputs.layout || 'legacy' }}" --oos sum/oos_KR.md
           rclone copy pv "seed:seed자료/99_시험/미리보기" -v 2>&1 | grep -E 'Copied|ERROR' || true
       - name: 되돌리기 — 보내지 않은 날짜 폴더만 지움(손으로, 사용자 승인 때만)
         if: steps.pick.outputs.mode == 'undo' && github.event_name == 'workflow_dispatch'

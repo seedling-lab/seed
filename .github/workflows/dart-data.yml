@@ -1,0 +1,57 @@
+name: dart-data
+# OpenDART 보완 수집(기업개황·정기보고서 주요정보·전체 재무·지분·주요사항) — seed/dart_data.py. 메리츠와 상관없어 따로 돈다.
+# 하루 DART 한도 약 2만 호출: 한 번 7,500 × 하루 2번 = 15,000 + 매일 공시 수집 약 50 + 시험 → 여유. (자동 예약은 시험 확인 뒤에 켠다)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "run(처음부터 받기) / update(최근 공시 갱신) / auto(갱신+받기) / probe(읽기 시험)"
+        default: "auto"
+      plan:
+        description: "받을 자료(쉼표): company,equity,events,fin,periodic"
+        default: "company,equity,events,fin,periodic"
+      sample:
+        description: "시험용 회사 수(0 = 전체)"
+        default: "0"
+      only:
+        description: "시험용 종목코드 쉼표 목록"
+        default: ""
+      max_calls:
+        description: "한 번에 쓸 호출 수"
+        default: "7500"
+      budget:
+        description: "시간 예산(분)"
+        default: "100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dart-data
+  cancel-in-progress: false
+
+jobs:
+  dart-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: tools/rclone_setup.sh
+      - name: OpenDART 보완 수집
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: |
+          python3 -m seed.dart_data "${{ inputs.mode || 'auto' }}" --out dart_data_out \
+            --plan "${{ inputs.plan || 'company,equity,events,fin,periodic' }}" \
+            --sample "${{ inputs.sample || '0' }}" --only "${{ inputs.only || '' }}" \
+            --max-calls "${{ inputs.max_calls || '7500' }}" --budget-min "${{ inputs.budget || '100' }}"
+      - name: 저장 용량(건수·바이트만)
+        if: always()
+        run: |
+          [ -d dart_data_out/14_DART ] && du -sh dart_data_out/14_DART && find dart_data_out/14_DART -type f | wc -l || true

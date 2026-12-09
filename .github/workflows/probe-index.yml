@@ -1,6 +1,12 @@
 name: probe-index
 # 메리츠 국내 지수(업종 포함) 일봉 과거 기간 실측 (손으로 돌림, 읽기만). 메리츠 토큰 시간대에, 다른 메리츠 작업이 없을 때만.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      codes:
+        description: "다시 잴 지수 코드(쉼표, 비우면 전부)"
+        required: false
+        default: ""
 concurrency:
   group: meritz
   cancel-in-progress: false
@@ -20,4 +26,5 @@ jobs:
       - env:
           MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
           MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
+          PROBE_CODES: ${{ inputs.codes }}
         run: python3 -m seed.probe_index

@@ -33,6 +33,9 @@ def main():
     c = Meritz(os.environ["MERITZ_APP_KEY"], os.environ["MERITZ_APP_SECRET"], os.environ.get("MERITZ_MAC") or "D6501F6181DD", min_interval=0.11)
     c.token()
     codes = index_codes()
+    only = [x.strip() for x in os.environ.get("PROBE_CODES", "").split(",") if x.strip()]
+    if only:  # 지난 시험에서 못 잰 코드만 다시
+        codes = [(c, n) for c, n in codes if c in only]
     print(f"지수 {len(codes)}개", flush=True)
     firsts = []
     for code, _ in codes:

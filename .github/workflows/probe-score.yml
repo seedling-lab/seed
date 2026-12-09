@@ -1,0 +1,33 @@
+name: probe-score
+# 읽기 전용: 국내 새 점수에서 가격 기록이 짧은 종목이 어떻게 점수를 받는지(신규 상장 점수 100 원인) 확인. 로그에 개수·비율만.
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "확인할 종목코드"
+        default: "0117P0"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 시험
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          pip install -q pandas pyarrow
+          mkdir -p q fin
+          rclone copy "seed:seed자료/12_퀀트" q --include "패널_KR.parquet" --include "종목정보_KR.csv"
+          rclone copy "seed:seed자료/04_재무/KR" fin --transfers 16 --checkers 16 2>&1 | tail -1
+          for Y in $(TZ=Asia/Seoul date +%Y) $(( $(TZ=Asia/Seoul date +%Y) - 1 )); do
+            F=$(rclone lsf "seed:seed자료/05_시장/지수/$Y" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1)
+            if [ -n "$F" ]; then rclone copyto "seed:seed자료/05_시장/지수/$Y/$F" q/idx.csv; break; fi
+          done
+          python3 -m seed.probe_score --panel q/패널_KR.parquet --info q/종목정보_KR.csv --fin fin --idx q/idx.csv --code "${{ inputs.code }}"

@@ -24,9 +24,9 @@ on:
         type: boolean
         default: false
       layout:
-        description: "수치 보고서 모양: legacy(기존 정상판, 기본) / v2(개선판 — 시험만, 정기 발송은 사용자 승인 뒤)"
+        description: "수치 보고서 모양: v2(개선판, 기본 — 12-09 사용자 승인) / legacy(기존 모양)"
         required: false
-        default: legacy
+        default: v2
 
 # 12-07 사용자 결정: 보고서는 국내만. 미국을 다시 넣으려면 아래 두 줄을 "KR US" / "국내 미국" 으로 바꾼다(미국 수집·수치 분석은 계속 돈다).
 env:
@@ -164,7 +164,7 @@ jobs:
           QS=""
           for K in $REPORT_NAMES; do rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.md" "sum/${K}_수치.md" 2>/dev/null && QS="$QS,sum/${K}_수치.md"; rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.json" "sum/${K}_수치.json" 2>/dev/null || true; done
           rclone copyto "seed:seed자료/12_퀀트/표본외검증_KR/검증결과.md" sum/oos_KR.md 2>/dev/null || true
-          rc=0; python3 -m seed.report send --dir work --date "$D" $TRIAL --summaries "${SUMS#,}" --prev "$PREV" --quant "${QS#,}" --layout "${{ inputs.layout || 'legacy' }}" --oos sum/oos_KR.md $([ "$FORCE" = true ] && echo --force) || rc=$?
+          rc=0; python3 -m seed.report send --dir work --date "$D" $TRIAL --summaries "${SUMS#,}" --prev "$PREV" --quant "${QS#,}" --layout "${{ inputs.layout || 'v2' }}" --oos sum/oos_KR.md $([ "$FORCE" = true ] && echo --force) || rc=$?
           # 메일 뒤에 멈춰도 발송완료·PDF 는 올린다(중복 발송 방지)
           mkdir -p out_pdf && cp work/*.pdf out_pdf/ 2>/dev/null || true
           [ -d work/sent ] && rclone copy work/sent "${{ steps.pick.outputs.dir }}"
@@ -199,7 +199,7 @@ jobs:
           QS=""
           for K in $REPORT_NAMES; do rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.md" "sum/${K}_수치.md" 2>/dev/null && QS="$QS,sum/${K}_수치.md"; rclone copyto "seed:seed자료/12_퀀트/최신_${K}_수치.json" "sum/${K}_수치.json" 2>/dev/null || true; done
           rclone copyto "seed:seed자료/12_퀀트/표본외검증_KR/검증결과.md" sum/oos_KR.md 2>/dev/null || true
-          python3 -m seed.report send --dir work --date "$D" --trial --no-mail --preview --pdf "pv/미리보기_${D}_${{ inputs.layout || 'legacy' }}.pdf" --summaries "${SUMS#,}" --quant "${QS#,}" --layout "${{ inputs.layout || 'legacy' }}" --oos sum/oos_KR.md
+          python3 -m seed.report send --dir work --date "$D" --trial --no-mail --preview --pdf "pv/미리보기_${D}_${{ inputs.layout || 'v2' }}.pdf" --summaries "${SUMS#,}" --quant "${QS#,}" --layout "${{ inputs.layout || 'v2' }}" --oos sum/oos_KR.md
           rclone copy pv "seed:seed자료/99_시험/미리보기" -v 2>&1 | grep -E 'Copied|ERROR' || true
       - name: 되돌리기 — 보내지 않은 날짜 폴더만 지움(손으로, 사용자 승인 때만)
         if: steps.pick.outputs.mode == 'undo' && github.event_name == 'workflow_dispatch'

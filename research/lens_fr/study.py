@@ -70,14 +70,14 @@ def diagnose(S, out):
     D["일봉 기간"] = f"{C.index[0]} ~ {C.index[-1]}"
     last = C.apply(lambda s: s.last_valid_index())
     D["마지막 거래일이 최종일보다 7일 넘게 빠른 종목수(상장폐지·정지 후보)"] = int((pd.to_datetime(last) < pd.to_datetime(C.index[-1]) - pd.Timedelta(days=7)).sum())
-    D["거래량 0 또는 결측 행 비율(%)"] = float(((W["VOL"] == 0) | W["VOL"].isna())[C.notna()].to_numpy().mean() * 100)
-    D["시가 결측 행 비율(%)"] = float(W["O"].isna()[C.notna()].to_numpy().mean() * 100)
+    D["거래량 0 또는 결측 행 비율(%)"] = float(((W["VOL"] == 0) | W["VOL"].isna()).to_numpy()[C.notna().to_numpy()].mean() * 100)
+    D["시가 결측 행 비율(%)"] = float(W["O"].isna().to_numpy()[C.notna().to_numpy()].mean() * 100)
     g = (W["O"] / C.shift(1)).replace([np.inf, -np.inf], np.nan)
     D["시가/전일종가가 ±35% 밖인 행 비율(%)"] = float(((g < 0.65) | (g > 1.35)).to_numpy().sum() / max(g.notna().to_numpy().sum(), 1) * 100)
     # 수급
     fl = {}
     for k in lib.FLOW_GROUPS:
-        fl[k] = float(F[k].notna()[C.notna().reindex_like(F[k]).fillna(False)].to_numpy().mean() * 100) if k in F else np.nan
+        fl[k] = float(F[k].notna().to_numpy()[C.notna().reindex_like(F[k]).fillna(False).to_numpy()].mean() * 100) if k in F else np.nan
     D["수급 자료 채워짐 비율(%, 일봉 있는 날 기준)"] = {k: round(v, 1) for k, v in fl.items()}
     parts = sum((F[k].reindex_like(F["ins"]).fillna(0) for k in ("pens", "insur", "bank", "trust", "fin", "pef")), 0)
     d = (F["ins"] - parts).abs()

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       step:
-        description: "all(관문→본 실행) / gate / run / diag"
+        description: "all(관문→본 실행) / gate / run / diag / redo(수급 결함 단위 보관 후 다시)"
         default: all
 permissions:
   contents: read
@@ -34,8 +34,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 -u -m research.lens_fr.gate
+      - name: 결함 단위 보관(이동만, 삭제 없음)
+        if: inputs.step == 'redo'
+        run: |
+          set -euo pipefail
+          for U in prep ind_flow screen final bands outputs; do
+            if rclone lsf "seed:리서치자료/LENS_FR/ckpt/$U/manifest.json" >/dev/null 2>&1; then
+              rclone moveto "seed:리서치자료/LENS_FR/ckpt/$U" "seed:리서치자료/LENS_FR/ckpt_v1_수급결함/$U"
+              echo "보관 이동: $U"
+            fi
+          done
       - name: 본 실행(분할·영구 저장·재개)
-        if: inputs.step == 'all' || inputs.step == 'run'
+        if: inputs.step == 'all' || inputs.step == 'run' || inputs.step == 'redo'
         run: |
           set -euo pipefail
           mkdir -p work

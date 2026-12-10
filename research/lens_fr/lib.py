@@ -56,22 +56,44 @@ FLOW_GROUPS = {"ind": "개인", "frg": "외국인", "ins": "기관", "pens": "�
 
 
 def read_flow(path):
+    """수급. 개인·외국인·기관은 '투자자' 표(2005~, 실측)에서, 나머지 세부 주체는 '투자자상세' 표에서 읽는다.
+    '투자자상세'는 2023-12 전까지 모든 주체가 0으로 채워진 빈 행이라, 전 주체가 0인 상세 행은 결측으로 본다(0과 결측 구분)."""
     try:
         d = pd.read_csv(path, encoding="utf-8-sig", dtype=str)
     except Exception:
         return None
     if "구분" not in d.columns:
         return None
-    d = d[d["구분"] == "투자자상세"]
-    if d.empty:
+    t = d[d["구분"] == "투자자"]
+    x = d[d["구분"] == "투자자상세"]
+    parts = []
+    if not t.empty:
+        o = {"date": nd(t["일자"])}
+        for k, col in (("ind", "개인순매수거래량"), ("frg", "외국인순매수거래량"), ("ins", "기관순매수거래량")):
+            o[k] = num(t[col]) if col in t.columns else np.nan
+        o = pd.DataFrame(o)
+        # 세 주체가 모두 0 또는 결측인 행은 빈 행
+        v = o[["ind", "frg", "ins"]]
+        o.loc[(v.fillna(0) == 0).all(axis=1), ["ind", "frg", "ins"]] = np.nan
+        parts.append(o.drop_duplicates("date").set_index("date"))
+    if not x.empty:
+        o = {"date": nd(x["일자"])}
+        for k, nm in FLOW_GROUPS.items():
+            col = f"{nm}순매수거래량"
+            o[k] = num(x[col]) if col in x.columns else np.nan
+        o = pd.DataFrame(o)
+        cols = list(FLOW_GROUPS)
+        blank = (o[cols].fillna(0) == 0).all(axis=1)
+        o.loc[blank, cols] = np.nan
+        parts.append(o.drop_duplicates("date").set_index("date"))
+    if not parts:
         return None
-    out = {"date": nd(d["일자"])}
-    for k, nm in FLOW_GROUPS.items():
-        col = f"{nm}순매수거래량"
-        out[k] = num(d[col]) if col in d.columns else np.nan
-    out = pd.DataFrame(out)
+    out = parts[0]
+    for p in parts[1:]:
+        out = out.combine_first(p) if len(out) else p   # 같은 날 값이 있으면 '투자자' 표를 우선
+    out = out.reindex(columns=list(FLOW_GROUPS)).reset_index()
     out = out[out["date"] >= "2010-01-01"].dropna(subset=["date"])
-    return out.drop_duplicates("date")
+    return out if len(out) else None
 
 
 def code_of(path):

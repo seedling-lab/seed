@@ -26,18 +26,22 @@ LINK = "https://dart.fss.or.kr/dsaf001/main.do?rcpNo={}"
 
 
 class Extract(HTMLParser):
-    """DART 원문 XML → 순서를 지킨 블록 목록(제목·글·표). 표는 행·열·병합·단위 글을 유지."""
+    """DART 원문 XML → 순서를 지킨 블록 목록(제목·글·표·그림). 표는 행·칸·병합(colspan/rowspan)·중첩 표를 유지한다.
+    들어오는 글자는 한 곳(문단·칸·표 사이 글)에만 들어가며, 보존 검증은 최종 구조를 다시 펼쳐 원본과 비교한다."""
+
+    CELL = ("TD", "TH", "TE")
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.blocks, self.tags, self.stack = [], Counter(), []
-        self.text_all = []          # 원본에 나온 글자 전부(순서대로)
-        self.cur = []               # 지금 문단
-        self.tbl = None             # 지금 표 {rows:[[cell]]}
-        self.row = None
-        self.cell = None
-        self.depth_tbl = 0
+        self.blocks, self.tags = [], Counter()
+        self.text_all = []
+        self.cur = []
+        self.stack = []             # [("table"|"row"|"cell"|"title", obj)]
         self.section = []
+        self.stat = Counter()
+
+    def _top(self):
+        return self.stack[-1] if self.stack else (None, None)
 
     def _flush(self, kind="p"):
         t = re.sub(r"\s+", " ", "".join(self.cur)).strip()
@@ -46,47 +50,65 @@ class Extract(HTMLParser):
             self.blocks.append({"t": kind, "x": t, "sec": list(self.section)})
 
     def handle_starttag(self, tag, attrs):
-        tag = tag.upper(); self.tags[tag] += 1; d = dict(attrs)
-        if tag.startswith("SECTION"):
-            self._flush(); self.section = self.section[: int(tag[-1]) - 1] if tag[-1].isdigit() else self.section
-        elif tag == "TITLE":
-            self._flush(); self.stack.append("TITLE")
+        tag = tag.upper(); self.tags[tag] += 1; d = {k.lower(): v for k, v in attrs}
+        kind, top = self._top()
+        if tag == "TITLE" and kind is None:
+            self._flush(); self.stack.append(("title", {"x": []}))
         elif tag == "TABLE":
-            self._flush(); self.depth_tbl += 1
-            if self.depth_tbl == 1:
-                self.tbl = {"t": "table", "rows": [], "sec": list(self.section), "attr": {k: v for k, v in d.items() if k.lower() in ("border", "width")}}
-        elif tag == "TR" and self.tbl is not None:
-            self.row = []
-        elif tag in ("TD", "TH", "TE", "TU") and self.tbl is not None and self.depth_tbl == 1:
-            self.cell = {"x": [], "cs": int(d.get("colspan", d.get("COLSPAN", 1)) or 1), "rs": int(d.get("rowspan", d.get("ROWSPAN", 1)) or 1), "tag": tag}
-        elif tag in ("IMG", "IMAGE", "PICTURE"):
-            self._flush(); self.blocks.append({"t": "img", "x": d.get("src") or d.get("SRC") or d.get("alt") or "", "sec": list(self.section)})
-        elif tag in ("P", "BR", "PGBRK") and self.tbl is None:
+            obj = {"t": "table", "rows": [], "sec": list(self.section)}
+            if kind == "cell":
+                top["c"].append(obj); self.stat["중첩표"] += 1
+            else:
+                self._flush(); self.blocks.append(obj)
+            self.stack.append(("table", obj))
+        elif tag == "TR" and kind == "table":
+            row = {"cells": []}; top["rows"].append(row); self.stack.append(("row", row))
+        elif tag in self.CELL and kind == "row":
+            cell = {"tag": tag, "cs": int(d.get("colspan") or 1), "rs": int(d.get("rowspan") or 1), "c": []}
+            top["cells"].append(cell); self.stack.append(("cell", cell))
+        elif tag == "TU":
+            self.stat["TU 위치:" + (kind or "본문")] += 1
+        elif tag in ("IMG", "IMAGE"):
+            if tag == "IMG":
+                self.stat["IMG"] += 1
+            if kind is None:
+                self._flush(); self.blocks.append({"t": "img", "x": d.get("src") or d.get("alt") or "", "sec": list(self.section)})
+        elif tag.startswith("SECTION") and kind is None:
             self._flush()
+        elif tag in ("P", "BR", "PGBRK") and kind is None:
+            self._flush()
+        elif tag in ("P", "BR") and kind == "cell":
+            top["c"].append("\n")
 
     def handle_endtag(self, tag):
         tag = tag.upper()
-        if tag == "TITLE" and self.stack and self.stack[-1] == "TITLE":
-            self.stack.pop(); t = re.sub(r"\s+", " ", "".join(self.cur)).strip(); self.cur = []
+        if tag == "TITLE" and self.stack and self.stack[-1][0] == "title":
+            _, o = self.stack.pop(); t = re.sub(r"\s+", " ", "".join(o["x"])).strip()
             if t:
                 self.section.append(t); self.blocks.append({"t": "h", "x": t, "sec": list(self.section)})
-        elif tag in ("TD", "TH", "TE", "TU") and self.cell is not None and self.row is not None:
-            self.cell["x"] = re.sub(r"\s+", " ", "".join(self.cell["x"])).strip(); self.row.append(self.cell); self.cell = None
-        elif tag == "TR" and self.row is not None and self.tbl is not None:
-            self.tbl["rows"].append(self.row); self.row = None
-        elif tag == "TABLE":
-            self.depth_tbl -= 1
-            if self.depth_tbl == 0 and self.tbl is not None:
-                self.blocks.append(self.tbl); self.tbl = None
-        elif tag == "P" and self.tbl is None:
+        elif tag in self.CELL or tag in ("TR", "TABLE"):
+            want = "cell" if tag in self.CELL else ("row" if tag == "TR" else "table")
+            if any(k == want for k, _ in self.stack):
+                while self.stack:
+                    k, _ = self.stack.pop()
+                    if k == want:
+                        break
+        elif tag == "P" and not self.stack:
             self._flush()
 
     def handle_data(self, data):
         if data.strip():
             self.text_all.append(data)
-        if self.cell is not None:
-            self.cell["x"].append(data)
-        elif self.tbl is None:
+        kind, top = self._top()
+        if kind == "cell":
+            top["c"].append(data)
+        elif kind == "title":
+            top["x"].append(data)
+        elif kind in ("table", "row"):
+            (top["rows"] if kind == "table" else top["cells"]).append({"stray": data}) if data.strip() else None
+            if data.strip():
+                self.stat["표 안 칸 밖 글"] += 1
+        else:
             self.cur.append(data)
 
     def close(self):
@@ -102,25 +124,49 @@ def extract(xml_text):
     return p
 
 
+def flat_table(t):
+    out = []
+    for r in t["rows"]:
+        if "stray" in r:
+            out.append(r["stray"]); continue
+        for c in r["cells"]:
+            if "stray" in c:
+                out.append(c["stray"]); continue
+            for x in c["c"]:
+                out.append(flat_table(x) if isinstance(x, dict) else x)
+    return "".join(out)
+
+
+def count_table(t):
+    nt, nr, nc = 1, 0, 0
+    for r in t["rows"]:
+        if "cells" not in r:
+            continue
+        nr += 1
+        for c in r["cells"]:
+            if "c" not in c:
+                continue
+            nc += 1
+            for x in c["c"]:
+                if isinstance(x, dict):
+                    a, b, c2 = count_table(x); nt += a; nr += b; nc += c2
+    return nt, nr, nc
+
+
 def fidelity(p):
-    """원본의 글자 순서 vs 추출 블록을 순서대로 이은 글자 — 같은지."""
+    """원본의 글자(공백 제외, 순서대로) 와 최종 구조를 다시 펼친 글자가 같은지."""
     orig = norm("".join(p.text_all))
     out = []
     for b in p.blocks:
-        if b["t"] == "table":
-            for r in b["rows"]:
-                for c in r:
-                    out.append(c["x"])
-        elif b["t"] != "img":
-            out.append(b["x"])
+        out.append(flat_table(b) if b["t"] == "table" else (b["x"] if b["t"] != "img" else ""))
     got = norm("".join(out))
+    if got == orig:
+        return len(orig), len(got), len(orig), -1
+    i = 0
     n = min(len(orig), len(got))
-    same_prefix = 0
-    # 앞에서부터 같은 길이(순서 보존 확인)
-    for i in range(0, n, 1000):
-        if orig[i:i + 1000] == got[i:i + 1000]:
-            same_prefix += min(1000, n - i)
-    return len(orig), len(got), same_prefix
+    while i < n and orig[i] == got[i]:
+        i += 1
+    return len(orig), len(got), i, i
 
 
 _WORKER = r"""
@@ -147,7 +193,8 @@ else:
     raise SystemExit('mode')
 dt = time.time() - t
 open(out, 'wb').write(r)
-print(len(r), round(dt, 4), resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+hwm = [int(l.split()[1]) for l in open('/proc/self/status') if l.startswith('VmHWM')][0]
+print(len(r), round(dt, 4), hwm)
 """
 
 
@@ -165,7 +212,7 @@ def sha(b):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--n", type=int, default=18)
+    ap.add_argument("--n", type=int, default=24)
     a = ap.parse_args(argv)
     key = os.environ.get("DART_API_KEY", "").strip()
     if not key:
@@ -174,12 +221,14 @@ def main(argv=None):
     cm = fetch_corpcodes(api)
     codes = sorted(cm)
     today = datetime.now(KST).strftime("%Y%m%d")
-    cand = codes[:: max(1, len(codes) // 90)][:90] + ["005930", "000660"]
+    cand = codes[:: max(1, len(codes) // 130)][:130] + ["005930", "000660"]
     info = {}
     for c in cand:
         st, rows, _ = api.json("company.json", corp_code=cm[c]["고유번호"])
         if st == "000":
-            r = rows[0]; info[c] = (r.get("corp_cls", ""), (r.get("induty_code") or "")[:2])
+            r = rows[0]
+            if r.get("corp_cls") in ("Y", "K"):
+                info[c] = (r.get("corp_cls", ""), (r.get("induty_code") or "")[:2])
     by = {}
     for c, k in info.items():
         by.setdefault(k, []).append(c)
@@ -218,7 +267,7 @@ def main(argv=None):
     print(f"원문 받음 {len(docs)}건 (정정 {corr_pairs}건 포함) · DART 호출 {api.calls}")
 
     rows_out = []
-    tag_counter = Counter()
+    tag_counter = Counter(); stat_all = Counter()
     for kname, rc, b, r, c in docs:
         z = zipfile.ZipFile(io.BytesIO(b))
         names = z.namelist()
@@ -230,20 +279,20 @@ def main(argv=None):
         txt = xml.decode("utf-8", "replace")
         p = extract(txt)
         tag_counter.update(p.tags)
-        nt = sum(1 for x in p.blocks if x["t"] == "table")
-        nr = sum(len(x["rows"]) for x in p.blocks if x["t"] == "table")
-        nc = sum(len(rw) for x in p.blocks if x["t"] == "table" for rw in x["rows"])
-        raw_tables = len(re.findall(r"<TABLE\b", txt, flags=re.I)); raw_tr = len(re.findall(r"<TR\b", txt, flags=re.I))
-        raw_cell = len(re.findall(r"<T[DHEU]\b", txt, flags=re.I))
-        o_len, g_len, same = fidelity(p)
-        img = sum(1 for x in p.blocks if x["t"] == "img") + len(re.findall(r"<IMG\b", txt, flags=re.I))
+        tc = [count_table(x) for x in p.blocks if x["t"] == "table"]
+        nt, nr, nc = sum(x[0] for x in tc), sum(x[1] for x in tc), sum(x[2] for x in tc)
+        raw_tables = len(re.findall(r"<TABLE(?=[\s>])", txt)); raw_tr = len(re.findall(r"<TR(?=[\s>])", txt))
+        raw_cell = len(re.findall(r"<(?:TD|TH|TE)(?=[\s>])", txt))
+        stat_all.update(p.stat)
+        o_len, g_len, same, div = fidelity(p)
+        img = len(re.findall(r"<IMG(?=[\s>/])", txt))
         head = [x for x in p.blocks if x["t"] == "h"]
         jl = "\n".join(json.dumps(x, ensure_ascii=False, separators=(",", ":")) for x in p.blocks).encode("utf-8")
         meta = {"rcept_no": rc, "corp_code": r.get("corp_code"), "stock_code": r.get("stock_code"), "report_nm": r.get("report_nm"),
                 "rcept_dt": r.get("rcept_dt"), "link": LINK.format(rc), "kind": kname}
         rows_out.append({"kind": kname, "rc": rc, "zip": len(b), "xml": len(xml), "members": len(names), "non_xml": sum(1 for n in names if not n.lower().endswith(".xml")),
-                         "blocks": len(p.blocks), "headings": len(head), "tables": nt, "rows": nr, "cells": nc, "raw_tables": raw_tables, "raw_tr": raw_tr, "raw_cell": raw_cell,
-                         "orig_chars": o_len, "got_chars": g_len, "same_chars": same, "img": img, "jsonl": len(jl), "corr": "정정" in (r.get("report_nm") or ""),
+                         "blocks": len(p.blocks), "headings": len(head), "tables": nt, "rows": nr, "cells": nc, "exact": div < 0, "raw_tables": raw_tables, "raw_tr": raw_tr, "raw_cell": raw_cell,
+                         "orig_chars": o_len, "got_chars": g_len, "same_chars": same, "img": img, "jsonl": len(jl), "kind_name": kname, "corr": "정정" in (r.get("report_nm") or ""),
                          "meta_ok": all(meta.get(k) for k in ("rcept_no", "corp_code", "rcept_dt", "link", "report_nm"))})
         # 파일로 저장해 압축 시험에 씀
         open(f"{tmp}/{rc}.xml", "wb").write(xml); open(f"{tmp}/{rc}.jsonl", "wb").write(jl); open(f"{tmp}/{rc}.zip", "wb").write(b)
@@ -255,14 +304,16 @@ def main(argv=None):
     print("\n[ZIP 안 파일 종류] (건수 / 압축 풀린 바이트)")
     for ext, n in zip_member_ext.most_common(8):
         print(f"  {ext}: {n}개 / {zip_member_bytes[ext]/1024:.0f}KB")
-    print("\n[보존 검증: 원본 XML ↔ 글·표 추출]")
-    ok_tab = sum(1 for r in rows_out if r["tables"] == r["raw_tables"]); ok_tr = sum(1 for r in rows_out if r["rows"] == r["raw_tr"])
-    print(f"  표 개수 일치 {ok_tab}/{len(rows_out)} · 행 개수 일치 {ok_tr}/{len(rows_out)}")
-    print(f"  칸 개수: 추출 {sum(r['cells'] for r in rows_out)} / 원본 {sum(r['raw_cell'] for r in rows_out)} (병합 칸 속성은 cs·rs로 보존)")
-    og, gt, sm = sum(r["orig_chars"] for r in rows_out), sum(r["got_chars"] for r in rows_out), sum(r["same_chars"] for r in rows_out)
-    print(f"  글자 수(공백 제외): 원본 {og} · 추출 {gt} · 같은 순서로 일치한 글자 {sm} ({100*sm/max(1,min(og,gt)):.2f}%)")
-    print(f"  제목 블록 평균 {statistics.mean(r['headings'] for r in rows_out):.0f}개 · 그림 태그 합계 {sum(r['img'] for r in rows_out)} · 메타(접수번호·고유번호·공시일·링크·보고서명) 완전 {sum(r['meta_ok'] for r in rows_out)}/{len(rows_out)}")
+    print("\n[보존 검증: 원본 XML ↔ 글·표 추출(구조를 다시 펼쳐 비교)]")
+    print(f"  표 개수 일치 {sum(1 for r in rows_out if r['tables'] == r['raw_tables'])}/{len(rows_out)} · 행 일치 {sum(1 for r in rows_out if r['rows'] == r['raw_tr'])}/{len(rows_out)} · 칸 일치 {sum(1 for r in rows_out if r['cells'] == r['raw_cell'])}/{len(rows_out)}")
+    print(f"  합계: 표 추출 {sum(r['tables'] for r in rows_out)} / 원본 {sum(r['raw_tables'] for r in rows_out)} · 행 {sum(r['rows'] for r in rows_out)} / {sum(r['raw_tr'] for r in rows_out)} · 칸 {sum(r['cells'] for r in rows_out)} / {sum(r['raw_cell'] for r in rows_out)} (병합은 cs·rs 속성으로 보존)")
+    og, gt = sum(r["orig_chars"] for r in rows_out), sum(r["got_chars"] for r in rows_out)
+    print(f"  글자(공백 제외, 순서대로) 완전 일치 {sum(1 for r in rows_out if r['exact'])}/{len(rows_out)}건 · 글자 수 원본 {og} · 추출 {gt}")
+    print(f"  제목 블록 평균 {statistics.mean(r['headings'] for r in rows_out):.0f}개 · 그림(IMG) 태그 {sum(r['img'] for r in rows_out)}개 · ZIP 안 그림 파일은 없음(위 종류 표 참고) · 메타 완전 {sum(r['meta_ok'] for r in rows_out)}/{len(rows_out)}")
+    print("  구조 통계:", dict(stat_all))
     print("  원본에 나온 태그 상위:", ", ".join(f"{k}:{v}" for k, v in tag_counter.most_common(25)))
+    multi = [r for r in rows_out if r["members"] > 1]
+    print(f"  ZIP 안 XML이 2개 이상인 보고서 {len(multi)}/{len(rows_out)}건 (본문 외 첨부 문서 포함, 평균 {statistics.mean(r['members'] for r in rows_out):.1f}개)")
     for kname in KINDS:
         rr = [r for r in rows_out if r["kind"] == kname]
         if rr:
@@ -319,6 +370,18 @@ def main(argv=None):
         for f in jls:
             n, _, _ = run_worker(m, f, f + "." + m); tout += n; os.remove(f + "." + m)
         print(f"  추출본(글·표 JSONL) {m}: {tout/1024/1024:.2f}MiB (원본 XML 압축 xz6 대비 {100*tout/res['xz6'][0]:.0f}%) · JSONL 합계 {tot_j/1024/1024:.1f}MiB")
+    # 종류별 평균(개별 보고서 압축, xz6·zstd19) — 전체 추정용
+    print("\n[종류별 개별 압축 평균]")
+    for kname in KINDS:
+        rr = [r for r in rows_out if r["kind"] == kname]
+        if not rr:
+            continue
+        tx = tz = 0
+        for r in rr:
+            f = f"{tmp}/{r['rc']}.xml"
+            n1, _, _ = run_worker("xz6", f, f + ".a"); n2, _, _ = run_worker("zstd19", f, f + ".b"); tx += n1; tz += n2
+            os.remove(f + ".a"); os.remove(f + ".b")
+        print(f"  {kname} {len(rr)}건: 원문 ZIP {statistics.mean(r['zip'] for r in rr)/1024:.0f}KB · XML {statistics.mean(r['xml'] for r in rr)/1024:.0f}KB · xz6 {tx/len(rr)/1024:.0f}KB · zstd19 {tz/len(rr)/1024:.0f}KB (평균)")
     print("\n호출 합계", api.calls)
     return 0
 

@@ -14,6 +14,9 @@ sys.path.insert(0, os.getcwd())
 from research.lens_fr import ckpt, monitor  # noqa: E402
 
 GW = "work_gate"
+GW2 = "work_gate2"
+REMOTE2 = "seed:리서치자료/LENS_FR/ckpt_gate2"
+N_SAMPLE2 = 600
 REMOTE = "seed:리서치자료/LENS_FR/ckpt_gate"
 FOLDER_ID = "1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB"
 N_SAMPLE = 150
@@ -35,7 +38,23 @@ def run(args, env_extra, expect=0):
     return r.returncode
 
 
+def run2(args):
+    env = dict(os.environ, LENS_WORK=GW2, LENS_RAW="d", LENS_REMOTE=REMOTE2, LENS_LIMIT=str(N_SAMPLE2), PYTHONUNBUFFERED="1")
+    env.pop("LENS_ONLY_IDS", None)
+    return subprocess.run([sys.executable, "-u", "-m", "research.lens_fr.run"] + args, env=env).returncode
+
+
+def peaks_of(path):
+    pk = {}
+    for ln in open(path, encoding="utf-8").read().splitlines():
+        if " END " in ln and "peak_rss=" in ln:
+            u = ln.split("END ")[1].split(":")[0]
+            pk[u] = max(pk.get(u, 0), float(ln.split("peak_rss=")[1].split("GB")[0]))
+    return pk
+
+
 def main():
+    ckpt.REMOTE_ROOT = REMOTE
     rep["resource"] = monitor.report()
     print("자원:", rep["resource"], flush=True)
     lim = monitor.cgroup_limit()
@@ -64,6 +83,8 @@ def main():
         pass
     ckpt.sh(["rclone", "mkdir", REMOTE])
     rc1 = run(["--only", "prep,ind_price", "--kill-after", "prep"], {})
+    ev1 = open(f"{GW}/run_events.log", encoding="utf-8").read() if os.path.exists(f"{GW}/run_events.log") else ""
+    open("/tmp/ev1.log", "w", encoding="utf-8").write(ev1)
     ok("저장 직후 의도 종료(rc=99)", rc1 == 99, f"rc={rc1}")
     man = ckpt.remote_manifest("prep")
     ok("prep 완료 manifest 원격 기록", man is not None)
@@ -99,24 +120,35 @@ def main():
             sel_same = False
     rk = pd.DataFrame(d20).rank(axis=1).equals(pd.DataFrame(stored).rank(axis=1))
     ok("순위·선정 일치", sel_same and rk)
-    # 5) 메모리: 단위별 peak 와 투영(전체 종목 수 비례, 보수적)
-    peaks = {}
-    for ln in ev.splitlines():
-        if " END " in ln:
-            u = ln.split("END ")[1].split(":")[0]
-            pk = float(ln.split("peak_rss=")[1].split("GB")[0])
-            peaks[u] = max(peaks.get(u, 0), pk)
-    for ln in open(f"{GW}/run_events.log", encoding="utf-8").read().splitlines():
+    # 5) 확대: 600종목 전체 파이프라인 시험(재현 제외) — 단위별 peak 실측, 두 점으로 전체 종목 수 투영
+    open("/tmp/ev2.log", "w", encoding="utf-8").write(ev)
+    shutil.rmtree(GW2, ignore_errors=True)
+    try:
+        ckpt.sh(["rclone", "purge", REMOTE2], tries=1)
+    except Exception:  # noqa: BLE001
         pass
-    rep["peaks_gb"] = peaks
-    base = 0.35
-    proj = {u: round(base + (p - base) * N_FULL / N_SAMPLE, 2) for u, p in peaks.items() if u in ("prep", "ind_price")}
+    ckpt.sh(["rclone", "mkdir", REMOTE2])
+    rc3 = run2(["--only", "prep,ind_price,ind_flow,ind_fin,screen,final,bands,outputs"])
+    ok("600종목 전체 파이프라인 시험 종료코드 0", rc3 == 0, f"rc={rc3}")
+    st = json.load(open(f"{GW2}/run_status.json")) if os.path.exists(f"{GW2}/run_status.json") else {}
+    ok("600종목 시험: 모든 단위 완료", all(v == "done" for v in st.values()) and len(st) == 8, str(st))
+    p1 = peaks_of("/tmp/ev1.log")
+    p1.update({k: v for k, v in peaks_of("/tmp/ev2.log").items() if k not in p1})
+    p2 = peaks_of(f"{GW2}/run_events.log")
+    rep["peaks_gb"] = {"n150": p1, "n600": p2}
+    proj = {}
+    for u, v in p2.items():
+        if u in p1 and u in ("prep", "ind_price"):
+            slope = (v - p1[u]) / (N_SAMPLE2 - N_SAMPLE)
+            proj[u] = round(v + max(slope, 0) * (N_FULL - N_SAMPLE2), 2)
+        else:
+            c = 0.5
+            proj[u] = round(c + max(v - c, 0) * N_FULL / N_SAMPLE2, 2)
     rep["projection_full_gb"] = proj
-    ok("전체 종목 투영 peak < 예산(한도 70%)", all(v * 2**30 < budget for v in proj.values()), f"{proj} 예산 {rep['budget_gb']}GB")
-    if "exist" in peaks:
-        ok("재현 패널 경로 실측 peak < 예산", peaks["exist"] * 2**30 < budget, f"exist {peaks['exist']}GB (패널 전체 적재 — 소표본 아님)")
-    else:
-        ok("재현 패널 경로 실측 peak", False, "exist 단위 미실행")
+    over = {u: v for u, v in proj.items() if v * 2**30 > budget}
+    ok("전체 종목 투영 peak < 예산(한도 70%)", not over, f"투영 {proj} 예산 {rep['budget_gb']}GB 초과 {over}")
+    pe = p1.get("exist") or peaks_of("/tmp/ev2.log").get("exist")
+    ok("재현 패널 경로 실측 peak < 예산", pe is not None and pe * 2**30 < budget, f"exist {pe}GB (패널 전체 적재, 소표본 아님)")
     allpass = all(v["pass"] for v in rep["checks"].values())
     rep["pass"] = allpass
     json.dump(rep, open("gate_report.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)

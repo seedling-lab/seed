@@ -52,3 +52,10 @@ jobs:
           python3 research/lens_fr/diag2.py d
           cat /tmp/cnt.txt | tr '\n' ' '
           echo; rclone lsf "seed:" --drive-root-folder-id 1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB | head
+      - name: 폴더 접근 시험
+        if: inputs.step == 'rtest'
+        run: |
+          echo "--- 루트 폴더 이름"; rclone lsf "seed:" --dirs-only 2>&1 | head -20
+          echo "--- 작업폴더(ID)"; rclone lsf "seed:" --drive-root-folder-id 1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB 2>&1 | head -20
+          echo "--- 설정 범위"; rclone config show seed 2>/dev/null | grep -E "^(type|scope|team_drive|root_folder_id)" || true
+          echo "--- 기타 자료"; rclone lsf "seed:seed자료/15_KRX" 2>&1 | head; rclone lsf "seed:seed자료/05_시장" 2>&1 | head; rclone lsf "seed:seed자료/05_시장/지수" 2>&1 | head -5; rclone lsf "seed:seed자료/02_일봉" 2>&1 | head; rclone lsf "seed:seed자료/02_일봉/지수" 2>&1 | head -5; rclone lsf "seed:seed자료/14_DART" 2>&1 | head

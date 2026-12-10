@@ -3,11 +3,10 @@ name: dart-data
 # 하루 DART 한도 약 2만 호출: 한 번 7,500 × 하루 2번 = 15,000 + 매일 공시 수집 약 50 + 시험 → 여유.
 # 시험(12-09): 동시 호출로 분당 약 100호출 → 7,500호출 약 75분. 자동은 1순위 자료(tier 1)만; 2순위는 사용자 결정 뒤.
 on:
-  # 12-10 사용자 지시로 일시 중지(수집 범위 재조정 중). 진행 기록(00_안내/진행/dartdata_v1.txt)·받은 자료는 그대로.
-  # 다시 켜려면 아래 두 줄의 # 를 지운다(범위 확정 뒤).
-  # schedule:
-  #   - cron: "40 17 * * *"   # 한국 02:40
-  #   - cron: "40 5 * * *"    # 한국 14:40
+  # 12-10 사용자 확정 범위: 기업개황·지분(최근 3년)·주요사항만 남음. 전체재무·정기보고서 개별 항목은 중단(받은 자료·진행 기록은 보존).
+  # 하루 DART 한도 약 2만 호출 = 원문 수집(dart-reports 2회×6,500) + 이 작업 5,000 + 공시 수집. 남은 지분·주요사항을 다 받으면 갱신만 하므로 호출이 거의 없다.
+  schedule:
+    - cron: "40 17 * * *"   # 한국 02:40
   workflow_dispatch:
     inputs:
       mode:
@@ -24,7 +23,7 @@ on:
         default: ""
       max_calls:
         description: "한 번에 쓸 호출 수"
-        default: "7500"
+        default: "5000"
       budget:
         description: "시간 예산(분)"
         default: "110"
@@ -59,7 +58,7 @@ jobs:
           python3 -m seed.dart_data "${{ inputs.mode || 'auto' }}" --out dart_data_out \
             --plan "${{ inputs.plan || 'company,equity,events' }}" \
             --sample "${{ inputs.sample || '0' }}" --only "${{ inputs.only || '' }}" \
-            --max-calls "${{ inputs.max_calls || '7500' }}" --budget-min "${{ inputs.budget || '110' }}" \
+            --max-calls "${{ inputs.max_calls || '5000' }}" --budget-min "${{ inputs.budget || '110' }}" \
             --tier-max "${{ inputs.tier_max || '1' }}"
       - name: 저장 용량(건수·바이트만)
         if: always()

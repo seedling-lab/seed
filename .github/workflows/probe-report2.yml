@@ -1,0 +1,22 @@
+name: probe-report2
+# 사업·반기·분기보고서 전체 글·표 보존 + xz/Zstd 압축 비교 시험 (손으로 돌림, 읽기만, DART 호출 약 250건). 로그에는 건수·용량·시간만.
+on:
+  workflow_dispatch:
+    inputs:
+      n:
+        description: "표본 회사 수"
+        required: false
+        default: "18"
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q zstandard
+      - env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python3 -m seed.probe_report2 --n "${{ inputs.n || '18' }}"

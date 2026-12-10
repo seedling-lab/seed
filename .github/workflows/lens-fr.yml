@@ -73,12 +73,15 @@ jobs:
               rclone lsf "seed:seed자료/$S" | head -$LIM > /tmp/l.txt
               rclone copy "seed:seed자료/$S" "d/$S" --files-from /tmp/l.txt --transfers 16 --checkers 16
             else
-              rclone copy "seed:seed자료/$S" "d/$S" --transfers 24 --checkers 24 --stats-one-line --stats 120s 2>&1 | tail -2
+              rclone copy "seed:seed자료/$S" "d/$S" --transfers 16 --checkers 16 --retries 5 --low-level-retries 20 --stats-one-line --stats 120s > /tmp/rc.txt 2>&1 || true
+              tail -2 /tmp/rc.txt
             fi
-            echo "$S $(ls "d/$S" | wc -l)개"
+            echo "$(date +%H:%M) $S $(ls "d/$S" | wc -l)개 $(du -sh d | cut -f1) 남은 $(df -h . | tail -1 | awk '{print $4}')"
           done
-          rclone copy "seed:seed자료/07_공시/KR" d/07_공시/KR --transfers 24 --checkers 24 --stats-one-line --stats 120s 2>&1 | tail -1
+          rclone copy "seed:seed자료/07_공시/KR" d/07_공시/KR --transfers 16 --checkers 16 --retries 5 --stats-one-line --stats 120s > /tmp/rc.txt 2>&1 || true
+          tail -1 /tmp/rc.txt; echo "$(date +%H:%M) 공시 $(find d/07_공시 -type f | wc -l)개 $(du -sh d | cut -f1)"
           rclone copy "seed:seed자료/15_KRX" d/15_KRX --transfers 8 2>&1 | tail -1
+          echo "$(date +%H:%M) KRX $(du -sh d | cut -f1)"
           rclone copy "seed:seed자료/12_퀀트" d/12_퀀트 --include "패널_KR.parquet" --include "종목정보_KR.csv" 2>&1 | tail -1
           rclone copy "seed:seed자료/12_퀀트/표본외검증_KR" d/12_퀀트/표본외검증_KR 2>&1 | tail -1
           for Y in 2026 2025; do

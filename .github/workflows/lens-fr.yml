@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       step:
-        description: "all(관문→본 실행) / gate / run / diag / redo(수급 결함 단위 보관 후 다시)"
+        description: "all(관문→본 실행) / gate / run / diag / redo / fr2 / probe2(수급 결함 단위 보관 후 다시)"
         default: all
 permissions:
   contents: read
@@ -55,6 +55,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -u -m research.lens_fr.fr2_probe
+      - name: FR2 보완 실행(분할·영구 저장·재개)
+        if: inputs.step == 'fr2'
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          python3 -u -m research.lens_fr.fr2_run
       - name: 수급 진단(개수만)
         if: inputs.step == 'diag'
         run: |

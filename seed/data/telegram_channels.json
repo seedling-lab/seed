@@ -31,6 +31,18 @@
     {"name": "miraebond", "label": "미래에셋증권_채권경제", "first_pages": 3},
     {"name": "hanaglobalbottomup", "label": "하나증권_해외주식분석", "first_pages": 3},
     {"name": "sejongdata2013", "label": "세종기업데이터", "first_pages": 3},
-    {"name": "growthresearch", "label": "그로쓰리서치", "first_pages": 3}
+    {"name": "growthresearch", "label": "그로쓰리서치", "first_pages": 3},
+    {"name": "lssec_official", "label": "LS증권_리서치센터", "first_days": 30},
+    {"name": "hanasmallcap", "label": "하나증권_미래산업팀", "first_days": 30},
+    {"name": "SmallCap", "label": "유진투자증권_코스닥벤처팀", "first_days": 30},
+    {"name": "kb_smallcap", "label": "KB증권_스몰캡", "first_days": 30},
+    {"name": "Ibks_innovation_research", "label": "IBK투자증권_기업분석부", "first_days": 30},
+    {"name": "skitteam", "label": "SK증권_IT팀", "first_days": 30},
+    {"name": "SKSCyclical", "label": "SK증권_조선방산", "first_days": 30},
+    {"name": "meritzbae", "label": "메리츠증권_조선방산", "first_days": 30},
+    {"name": "autoteamkorea", "label": "한국투자증권_자동차팀", "first_days": 30},
+    {"name": "shinhan_park", "label": "신한투자증권_자동차철강비철", "first_days": 30},
+    {"name": "DBsecTech", "label": "DB증권_Tech", "first_days": 30},
+    {"name": "bioksm", "label": "미래에셋증권_제약바이오", "first_days": 30}
   ]
 }

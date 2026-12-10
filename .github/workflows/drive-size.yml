@@ -20,3 +20,15 @@ jobs:
           for d in $(rclone lsf --dirs-only "$R" | sed 's#/$##'); do
             echo "== $d"; rclone size --fast-list "$R/$d"
           done
+      - name: 14_DART 하위 폴더별 용량·진행 기록
+        run: |
+          R="seed:seed자료/14_DART"
+          for d in $(rclone lsf --dirs-only "$R" | sed 's#/$##'); do
+            echo "== 14_DART/$d"; rclone size --fast-list "$R/$d"
+            for e in $(rclone lsf --dirs-only "$R/$d" | sed 's#/$##' | head -40); do
+              echo "-- 14_DART/$d/$e"; rclone size --fast-list "$R/$d/$e" | tr '\n' ' '; echo
+            done
+          done
+          echo "== 진행 기록"
+          rclone cat "seed:seed자료/00_안내/진행/dartdata_v1.txt" 2>/dev/null | awk -F'|' '{print $1}' | sed 's/[0-9]\{6,\}.*//' | sort | uniq -c | head -40
+          rclone cat "seed:seed자료/00_안내/진행/dartdata_v1.txt" 2>/dev/null | head -3

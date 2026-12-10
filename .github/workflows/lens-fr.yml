@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       step:
-        description: "all(관문→본 실행) / gate / run"
+        description: "all(관문→본 실행) / gate / run / diag"
         default: all
 permissions:
   contents: read
@@ -40,6 +40,11 @@ jobs:
           set -euo pipefail
           mkdir -p work
           LENS_REMOTE="seed:리서치자료/LENS_FR/ckpt" LENS_LIMIT=0 python3 -u -m research.lens_fr.run
+      - name: 수급 진단(개수만)
+        if: inputs.step == 'diag'
+        run: |
+          set -euo pipefail
+          python3 -u -m research.lens_fr.diag_flow
       - name: 내부 기록 저장
         if: always()
         run: |

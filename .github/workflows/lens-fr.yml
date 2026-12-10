@@ -61,6 +61,11 @@ jobs:
           set -euo pipefail
           mkdir -p work
           python3 -u -m research.lens_fr.fr2_run
+      - name: FR2 결과 요약 출력(통계량만)
+        if: inputs.step == 'fr2sum'
+        run: |
+          set -euo pipefail
+          python3 -u -m research.lens_fr.fr2_sum
       - name: 수급 진단(개수만)
         if: inputs.step == 'diag'
         run: |

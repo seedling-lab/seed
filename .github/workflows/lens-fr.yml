@@ -35,3 +35,20 @@ jobs:
           while read Y; do mkdir -p "d/07_공시/KR/$Y"; rclone lsf "seed:seed자료/07_공시/KR/$Y" > "d/07_공시/KR/$Y/_list.txt" || true; done < /tmp/y.txt
           rclone lsf "seed:seed자료/12_퀀트" --format "ps" | head -50
           python3 research/lens_fr/diag.py d
+      - name: 진단 2
+        if: inputs.step == 'diag2'
+        run: |
+          mkdir -p d/02_일봉/KR d/03_투자자·프로그램/KR d/04_재무/KR d/12_퀀트 d/idx d/07_공시/KR
+          for S in "02_일봉/KR" "03_투자자·프로그램/KR"; do
+            rclone lsf "seed:seed자료/$S" | awk 'NR%40==1' | head -60 > /tmp/l.txt
+            rclone copy "seed:seed자료/$S" "d/$S" --files-from /tmp/l.txt --transfers 8
+          done
+          rclone copy "seed:seed자료/12_퀀트" d/12_퀀트 --include "패널_KR.parquet" --include "종목정보_KR.csv"
+          F=$(rclone lsf "seed:seed자료/05_시장/지수/2026" --include "*_국내지수.csv" | sort | tail -1); rclone copyto "seed:seed자료/05_시장/지수/2026/$F" d/idx/idx.csv
+          Y=$(rclone lsf "seed:seed자료/07_공시/KR" --dirs-only | tr -d '/')
+          for y in $Y; do mkdir -p d/07_공시/KR/$y; done
+          L=$(rclone lsf "seed:seed자료/07_공시/KR/2025" | sed -n '100p;150p;200p'); for f in $L; do rclone copyto "seed:seed자료/07_공시/KR/2025/$f" "d/07_공시/KR/2025/$f"; done
+          for y in $Y; do n=$(rclone lsf "seed:seed자료/07_공시/KR/$y" | wc -l); echo "공시 $y $n"; for k in $(seq 1 $n); do :; done; done > /tmp/cnt.txt || true
+          python3 research/lens_fr/diag2.py d
+          cat /tmp/cnt.txt | tr '\n' ' '
+          echo; rclone lsf "seed:" --drive-root-folder-id 1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB | head

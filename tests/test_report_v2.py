@@ -39,22 +39,25 @@ def test_build_html_sections_and_title():
     h = report_v2.build_html("2026-01-02", _D(), "", "")
     for s in ["국내 주식시장 일일 수치 보고서", "시장 동향", "주요 관찰 종목", "관찰 종목 변동 현황", "관찰 종목 성과", "현행 평가모형 검증"]:
         assert s in h, s
-    assert "신규 진입" in h and "관찰 기간 부족으로 성과 판단 유보" in h
-    # 삭제하기로 한 문구가 남아 있지 않다
-    for gone in ["이 보고서는 이렇게 읽으세요", "동전 던지기", "시장 전체의 점수판"]:
-        assert gone not in h
+    assert "신규" in h and "관찰 기간 부족으로 평가 유보" in h and "기간 분할 재검증" in h
+    # 삭제하기로 한 문구·내부 용어가 남아 있지 않다
+    for gone in ["이 보고서는 이렇게 읽으세요", "동전 던지기", "시장 전체의 점수판", "나루", "02_판정", "크기 미확인",
+                 "이긴 회차 비율", "업종 이름을 찾지 못한", "Claude"]:
+        assert gone not in h, gone
 
 
 def test_score_basis_flag_for_single_axis():
     h = report_v2.build_html("2026-01-02", _D(), "", "")
-    assert "재무 축만" in h and "†" in h
+    assert "단일(재무)" in h and "†" in h
 
 
 def test_numbers_pass_through_unchanged():
     D = _D()
     h = report_v2.build_html("2026-01-02", D, "", "")
-    for v in ["+0.3%", "+0.2%", "+0.81%".replace("0.81", "0.8")]:
-        assert v.replace("-", "−") in h or v in h
+    # 부호는 ▲▼ 기호로 표시하고 숫자는 그대로 둔다(중복 표기 없음)
+    for v in ["▲0.3%", "▲0.2%"]:
+        assert v in h, v
+    assert "▲+" not in h and "▼−" not in h
 
 
 def test_send_numbers_falls_back_when_json_missing(tmp_path, monkeypatch):
@@ -80,3 +83,18 @@ def test_numbers_v2_reads_json(tmp_path):
         date = "2026-01-02"; quant = str(md); oos = ""
     h = report.numbers_v2(A, [""])
     assert "국내 주식시장 일일 수치 보고서" in h
+
+
+def test_unknown_sector_code_label_and_eok_unit():
+    assert report_v2.eok("30,800") == "+308"
+    assert report_v2.eok("−12,345") == "−123"
+    assert report_v2.eok("0") == "0"
+
+
+def test_breadth_parses_flat_count_old_and_new():
+    old = {"head": "전 종목 10개(주식 8) · 주식 상승 3 / 하락 3 / 거래 없음 1 · 주식 거래대금 합계 5억"}
+    new = {"head": "전 종목 10개(주식 8) · 주식 상승 3 / 하락 3 / 거래 없음 1 / 보합 1 · 주식 거래대금 합계 5억"}
+    assert report_v2.breadth_nums(old)["flat"] is None
+    b = report_v2.breadth_nums(new)
+    assert (b["total"], b["up"], b["dn"], b["halt"], b["flat"]) == (8, 3, 3, 1, 1)
+    assert b["up"] + b["dn"] + b["halt"] + b["flat"] == b["total"]

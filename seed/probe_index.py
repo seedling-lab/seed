@@ -32,8 +32,21 @@ def index_codes():
 def main():
     c = Meritz(os.environ["MERITZ_APP_KEY"], os.environ["MERITZ_APP_SECRET"], os.environ.get("MERITZ_MAC") or "D6501F6181DD", min_interval=0.11)
     c.token()
+    names = [x.strip() for x in os.environ.get("PROBE_NAMES", "").split(",") if x.strip()]
+    if names:  # 이름을 못 찾던 업종코드가 지수 시세에서 이름을 주는지 확인(이름만 찍음, 시세 값은 찍지 않음)
+        for code in names:
+            try:
+                d = c.request("GET", "/market/v1/index/prices", {"iscd": code})
+                rows = d.get("data") or []
+                rows = [rows] if isinstance(rows, dict) else rows
+                nm = (rows[0].get("kor_isnm") or "").strip() if rows else ""
+            except Exception as e:  # noqa: BLE001
+                nm = f"오류 {type(e).__name__}"
+            print(f"업종명 {code}: {nm or '이름 없음'}", flush=True)
+        if os.environ.get("PROBE_CODES") == "-":
+            return 0
     codes = index_codes()
-    only = [x.strip() for x in os.environ.get("PROBE_CODES", "").split(",") if x.strip()]
+    only = [x.strip() for x in os.environ.get("PROBE_CODES", "").split(",") if x.strip() and x.strip() != "-"]
     if only:  # 지난 시험에서 못 잰 코드만 다시
         codes = [(c, n) for c, n in codes if c in only]
     print(f"지수 {len(codes)}개", flush=True)

@@ -85,11 +85,12 @@ def kr(out, day, prev=None):
     up = sum(num(r.get("전일대비율")) > 0 for r in stocks)
     dn = sum(num(r.get("전일대비율")) < 0 for r in stocks)
     halt = sum(num(r.get("누적거래량")) == 0 for r in stocks)
+    flat = sum(num(r.get("전일대비율")) == 0 and num(r.get("누적거래량")) > 0 for r in stocks)  # 거래 있고 등락 0 (거래 없음과 겹치지 않음)
     tv = sum(num(r.get("누적거래대금")) for r in stocks) / 1e8
     at = (st[0].get("수집시각") or "") if st else ""
     L = [f"# {day} 국내 시장 요약", "",
          f"수집 상태: 상태 {len(st):,}종목 · 수집 {at} · 데이터 날짜 {day}", "",
-         f"전 종목 {len(st):,}개(주식 {len(stocks):,}) · 주식 상승 {up:,} / 하락 {dn:,} / 거래 없음 {halt:,} · 주식 거래대금 합계 {tv:,.0f}억 · 거래대금 단위 억원", ""]
+         f"전 종목 {len(st):,}개(주식 {len(stocks):,}) · 주식 상승 {up:,} / 하락 {dn:,} / 거래 없음 {halt:,} / 보합 {flat:,} · 주식 거래대금 합계 {tv:,.0f}억 · 거래대금 단위 억원", ""]
 
     idx = read(f"{out}/05_시장/지수/{y}/{day}_국내지수.csv")
     main = [r for r in idx if r.get("지수코드") in ("KGG01P", "QGG01P", "K2G01P", "XGG01P")]

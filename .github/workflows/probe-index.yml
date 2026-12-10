@@ -7,6 +7,10 @@ on:
         description: "다시 잴 지수 코드(쉼표, 비우면 전부)"
         required: false
         default: ""
+      names:
+        description: "이름만 확인할 업종코드(쉼표). codes 를 - 로 두면 이 확인만 하고 끝냄"
+        required: false
+        default: ""
 concurrency:
   group: meritz
   cancel-in-progress: false
@@ -27,4 +31,5 @@ jobs:
           MERITZ_APP_KEY: ${{ secrets.MERITZ_APP_KEY }}
           MERITZ_APP_SECRET: ${{ secrets.MERITZ_APP_SECRET }}
           PROBE_CODES: ${{ inputs.codes }}
+          PROBE_NAMES: ${{ inputs.names }}
         run: python3 -m seed.probe_index

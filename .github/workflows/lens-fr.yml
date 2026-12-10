@@ -48,7 +48,7 @@ jobs:
           Y=$(rclone lsf "seed:seed자료/07_공시/KR" --dirs-only | tr -d '/')
           for y in $Y; do mkdir -p d/07_공시/KR/$y; done
           L=$(rclone lsf "seed:seed자료/07_공시/KR/2025" | sed -n '100p;150p;200p'); for f in $L; do rclone copyto "seed:seed자료/07_공시/KR/2025/$f" "d/07_공시/KR/2025/$f"; done
-          for y in $Y; do n=$(rclone lsf "seed:seed자료/07_공시/KR/$y" | wc -l); echo "공시 $y $n"; for k in $(seq 1 $n); do :; done; done > /tmp/cnt.txt || true
+          for y in $Y; do n=$(rclone lsf "seed:seed자료/07_공시/KR/$y" | wc -l); echo "공시 $y $n"; done > /tmp/cnt.txt || true
           python3 research/lens_fr/diag2.py d
           cat /tmp/cnt.txt | tr '\n' ' '
           echo; rclone lsf "seed:" --drive-root-folder-id 1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB | head

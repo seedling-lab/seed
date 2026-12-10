@@ -6,7 +6,7 @@ print("== 공시 ==")
 for y in sorted(os.listdir(f"{R}/07_공시/KR")):
     fs = os.listdir(f"{R}/07_공시/KR/{y}")
     print(f"  {y}: 파일 {len(fs)}")
-y = max(os.listdir(f"{R}/07_공시/KR"))
+y = "2025"
 fs = sorted(glob.glob(f"{R}/07_공시/KR/{y}/*.csv"))
 d = pd.read_csv(fs[len(fs)//2], encoding="utf-8-sig", dtype=str)
 print("  열:", list(d.columns), "행", len(d))

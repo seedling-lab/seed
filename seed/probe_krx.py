@@ -55,6 +55,15 @@ def weekdays_back(n, start="20261209"):
 def main():
     if not KEY:
         print("KRX_API_KEY 없음"); return 1
+    if "early" in sys.argv:
+        print("[이른 날짜 확인] 유가증권·코스닥 일별매매 행 수")
+        for d in ["20261210", "20261208", "20080102", "20081201", "20090102", "20090601", "20091201", "20100104", "20080630", "20071228", "20070629"]:
+            out = []
+            for pth in ("sto/stk_bydd_trd", "sto/ksq_bydd_trd"):
+                st, js = call(pth, d)
+                out.append(f"상태{st} 행{len(rows(js)) if st == 200 else 0}")
+            print(f"  {d}: " + " | ".join(out))
+        print("호출", CALLS); return 0
     print("[1] 서비스별 이용 승인 확인 — 최근 거래일 호출 결과(상태·건수)")
     svc = {
         "유가증권 일별매매": "sto/stk_bydd_trd", "코스닥 일별매매": "sto/ksq_bydd_trd", "코넥스 일별매매": "sto/knx_bydd_trd",

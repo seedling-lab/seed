@@ -1,5 +1,8 @@
 name: probe-krx
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      early: {description: '이른 날짜만 확인(y)', required: false, default: ''}
 jobs:
   probe:
     runs-on: ubuntu-latest
@@ -8,6 +11,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: python3 -m seed.probe_krx
+      - run: python3 -m seed.probe_krx ${{ inputs.early == 'y' && 'early' || '' }}
         env:
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}

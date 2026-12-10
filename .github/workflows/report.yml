@@ -80,6 +80,12 @@ jobs:
           MK="seed:seed자료/10_분석/마지막_요약.txt"
           LAST=$(rclone cat "$MK" 2>/dev/null || true)
           echo "요약 지금:$NOW / 지난 준비:$LAST"
+          # 같은 날짜 폴더가 이미 준비돼 있으면(같은 날 준비가 두 번째로 돈 경우) 휴장이 아니라 '이미 준비됨'으로 남긴다
+          if rclone lsf "${{ steps.pick.outputs.dir }}" 2>/dev/null | grep -q .; then
+            echo "이미 준비됨 — 건너뜀"
+            printf '{"시각":"'"$(TZ=Asia/Seoul date '+%F %T')"'","작업":"매일보고서","거래일":"%s","결과":"건너뜀","내용":"이미 준비됨"}' "$D" > SUMMARY.json
+            exit 0
+          fi
           if [ "$(TZ=Asia/Seoul date -d "$D" +%u)" != "6" ] && [ -n "$LAST" ] && [ "$NOW" = "$LAST" ]; then
             echo "새 요약 없음(휴장) — 오늘은 보고서 없음"
             printf '{"시각":"'"$(TZ=Asia/Seoul date '+%F %T')"'","작업":"매일보고서","거래일":"%s","결과":"휴장","내용":"새 요약 없음 — 보고서 건너뜀"}' "$D" > SUMMARY.json

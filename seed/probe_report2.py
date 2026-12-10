@@ -217,11 +217,11 @@ def main(argv=None):
     key = os.environ.get("DART_API_KEY", "").strip()
     if not key:
         print("DART_API_KEY 없음"); return 1
-    api = Api(key, gap=0.25, max_calls=900)
+    api = Api(key, gap=0.25, max_calls=1500)
     cm = fetch_corpcodes(api)
     codes = sorted(cm)
     today = datetime.now(KST).strftime("%Y%m%d")
-    cand = codes[:: max(1, len(codes) // 130)][:130] + ["005930", "000660"]
+    cand = codes[:: max(1, len(codes) // 130)][:130] + ["005930", "000660", "005380", "035420", "051910", "000270", "005490", "012330", "066570", "003550", "034730", "009150", "010950", "004020", "000810", "086790", "055550", "032830", "017670", "030200"]
     info = {}
     for c in cand:
         st, rows, _ = api.json("company.json", corp_code=cm[c]["고유번호"])
@@ -229,17 +229,20 @@ def main(argv=None):
             r = rows[0]
             if r.get("corp_cls") in ("Y", "K"):
                 info[c] = (r.get("corp_cls", ""), (r.get("induty_code") or "")[:2])
-    by = {}
-    for c, k in info.items():
-        by.setdefault(k, []).append(c)
-    picked, keys, i = [], sorted(by), 0
-    while len(picked) < a.n and keys:
-        k = keys[i % len(keys)]
-        if by[k]:
-            picked.append(by[k].pop(0))
-        else:
-            keys.remove(k); continue
-        i += 1
+    picked = []
+    for cls in ("Y", "K"):
+        by = {}
+        for c, k in info.items():
+            if k[0] == cls:
+                by.setdefault(k[1], []).append(c)
+        keys, i, got = sorted(by), 0, 0
+        while got < a.n // 2 and keys:
+            k = keys[i % len(keys)]
+            if by[k]:
+                picked.append(by[k].pop(0)); got += 1
+            else:
+                keys.remove(k); continue
+            i += 1
     print(f"표본 회사 {len(picked)}개 · 법인구분 {dict(Counter(info[c][0] for c in picked))}")
 
     tmp = tempfile.mkdtemp(prefix="rep2_")

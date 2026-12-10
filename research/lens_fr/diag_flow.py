@@ -44,3 +44,21 @@ for p in sorted(glob.glob(f"{R}/*.csv")):
         a = yr.setdefault(y, [0, 0, 0])
         a[0] += len(g); a[1] += int(allz[g.index].sum()) if False else int(allz.loc[g.index].sum()); a[2] += int((g["frg"].fillna(0) != 0).sum())
 print("연도: [행, 전그룹0행, 외국인비영]", {y: v for y, v in sorted(yr.items())})
+# '투자자' 구분(상세 아님) 점검
+p0 = sorted(glob.glob(f"{R}/*.csv"))
+raw = pd.read_csv(p0[3], encoding="utf-8-sig", dtype=str)
+t = raw[raw["구분"] == "투자자"]
+print("투자자 행수", len(t), "비어있지 않은 열", [c for c in t.columns if t[c].notna().any()])
+yr2 = {}
+for p in p0:
+    r = pd.read_csv(p, encoding="utf-8-sig", dtype=str)
+    t = r[r["구분"] == "투자자"]
+    if t.empty: continue
+    y = lib.nd(t["일자"]).str[:4] if "일자" in t.columns else None
+    for col in ("외국인순매수거래량", "기관계순매수거래량", "개인순매수거래량"):
+        if col not in t.columns: continue
+        v = lib.num(t[col]).fillna(0) != 0
+        for yy, g in v.groupby(y):
+            a = yr2.setdefault((col, yy), [0, 0]); a[0] += len(g); a[1] += int(g.sum())
+for col in ("외국인순매수거래량", "기관계순매수거래량", "개인순매수거래량"):
+    print(col, {yy: v for (c, yy), v in sorted(yr2.items()) if c == col})

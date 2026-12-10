@@ -59,3 +59,38 @@ jobs:
           echo "--- 작업폴더(ID)"; rclone lsf "seed:" --drive-root-folder-id 1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB 2>&1 | head -20
           echo "--- 설정 범위"; rclone config show seed 2>/dev/null | grep -E "^(type|scope|team_drive|root_folder_id)" || true
           echo "--- 기타 자료"; rclone lsf "seed:seed자료/15_KRX" 2>&1 | head; rclone lsf "seed:seed자료/05_시장" 2>&1 | head; rclone lsf "seed:seed자료/05_시장/지수" 2>&1 | head -5; rclone lsf "seed:seed자료/02_일봉" 2>&1 | head; rclone lsf "seed:seed자료/02_일봉/지수" 2>&1 | head -5; rclone lsf "seed:seed자료/14_DART" 2>&1 | head
+      - name: 본 실행
+        if: inputs.step == 'run' || inputs.step == 'smoke'
+        env:
+          STEP: ${{ inputs.step }}
+        run: |
+          set -e
+          LIM=0; [ "$STEP" = smoke ] && LIM=150
+          mkdir -p d/idx d/12_퀀트/표본외검증_KR d/07_공시/KR d/15_KRX
+          for S in "02_일봉/KR" "03_투자자·프로그램/KR" "04_재무/KR"; do
+            mkdir -p "d/$S"
+            if [ "$LIM" -gt 0 ]; then
+              rclone lsf "seed:seed자료/$S" | head -$LIM > /tmp/l.txt
+              rclone copy "seed:seed자료/$S" "d/$S" --files-from /tmp/l.txt --transfers 16 --checkers 16
+            else
+              rclone copy "seed:seed자료/$S" "d/$S" --transfers 24 --checkers 24 --stats-one-line --stats 120s 2>&1 | tail -2
+            fi
+            echo "$S $(ls "d/$S" | wc -l)개"
+          done
+          rclone copy "seed:seed자료/07_공시/KR" d/07_공시/KR --transfers 24 --checkers 24 --stats-one-line --stats 120s 2>&1 | tail -1
+          rclone copy "seed:seed자료/15_KRX" d/15_KRX --transfers 8 2>&1 | tail -1
+          rclone copy "seed:seed자료/12_퀀트" d/12_퀀트 --include "패널_KR.parquet" --include "종목정보_KR.csv" 2>&1 | tail -1
+          rclone copy "seed:seed자료/12_퀀트/표본외검증_KR" d/12_퀀트/표본외검증_KR 2>&1 | tail -1
+          for Y in 2026 2025; do
+            F=$(rclone lsf "seed:seed자료/05_시장/지수/$Y" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1)
+            if [ -n "$F" ]; then rclone copyto "seed:seed자료/05_시장/지수/$Y/$F" d/idx/idx.csv; break; fi
+          done
+          pip install -q zstandard 2>/dev/null || true
+          SKIP=""; [ "$STEP" = smoke ] && SKIP="--skip repro"
+          python3 -m research.lens_fr.study --src d --out out --limit $LIM $SKIP 2>&1 | tee out_log.txt | tail -400
+      - name: 결과를 비공개 드라이브에 올리기
+        if: always() && (inputs.step == 'run' || inputs.step == 'smoke')
+        run: |
+          ls -la out 2>/dev/null | head -40 || true
+          [ -d out ] && cp out_log.txt out/ 2>/dev/null || true
+          [ -d out ] && rclone copy out "seed:리서치자료/LENS_FR/${{ inputs.step }}" -v 2>&1 | grep -E "Copied|ERROR" | tail -30 || true

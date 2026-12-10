@@ -1,0 +1,34 @@
+name: krx-data
+# KRX Open API — 상장주식수·시가총액 일별(최근 3년). seed/krx_data.py. 12-10 사용자 승인 범위(상장폐지 시세·2010년 확대 없음).
+# 전 거래일 자료가 한낮에 올라오므로 한국 15:20에 전날까지를 채운다(이어받기).
+on:
+  schedule:
+    - cron: "20 6 * * *"    # 한국 15:20
+  workflow_dispatch:
+    inputs:
+      max_calls: {description: "호출 한도", default: "3000"}
+permissions:
+  contents: read
+concurrency:
+  group: krx-data
+  cancel-in-progress: false
+jobs:
+  krx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: tools/rclone_setup.sh
+      - name: KRX 상장주식수·시가총액
+        env:
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+        run: python3 -m seed.krx_data --out krx_out --max-calls "${{ inputs.max_calls || '3000' }}"
+      - name: 저장 용량(건수·바이트만)
+        if: always()
+        run: |
+          [ -d krx_out ] && du -sh krx_out && find krx_out -type f | wc -l || true

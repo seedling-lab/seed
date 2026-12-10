@@ -1,0 +1,43 @@
+name: dart-reports
+# 사업·반기·분기보고서 원문(최근 3개년, 접수번호별 tar.zst) — seed/dart_reports.py. 12-10 사용자 승인 범위.
+# 처음에는 하루 2번 받다가(회당 6,500호출) 다 받으면 최근 공시에서 새·정정 보고서만 갱신(호출 거의 없음). 일요일엔 전 회사 목록을 다시 확인해 누락을 잡는다.
+on:
+  schedule:
+    - cron: "10 19 * * *"   # 한국 04:10
+    - cron: "10 6 * * *"    # 한국 15:10
+    - cron: "30 20 * * 0"   # 한국 일요일 05:30 — 전 회사 목록 다시 확인
+  workflow_dispatch:
+    inputs:
+      mode: {description: "auto / relist", default: "auto"}
+      only: {description: "시험용 종목코드 쉼표 목록", default: ""}
+      max_calls: {description: "한 번에 쓸 호출 수", default: "6500"}
+      budget: {description: "시간 예산(분)", default: "110"}
+permissions:
+  contents: read
+concurrency:
+  group: dart-reports
+  cancel-in-progress: false
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install zstandard
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: tools/rclone_setup.sh
+      - name: 보고서 원문 수집
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: |
+          M="${{ inputs.mode }}"; [ "${{ github.event.schedule }}" = "30 20 * * 0" ] && M=relist; [ -z "$M" ] && M=auto
+          python3 -m seed.dart_reports "$M" --out dart_reports_out --only "${{ inputs.only || '' }}" \
+            --max-calls "${{ inputs.max_calls || '6500' }}" --budget-min "${{ inputs.budget || '110' }}"
+      - name: 저장 용량(건수·바이트만)
+        if: always()
+        run: |
+          [ -d dart_reports_out ] && du -sh dart_reports_out && find dart_reports_out -type f | wc -l || true

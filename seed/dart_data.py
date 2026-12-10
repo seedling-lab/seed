@@ -37,7 +37,8 @@ BASE = "https://opendart.fss.or.kr/api/"
 DEST = "seed:seed자료"
 ROOT = "14_DART"
 START_YEAR = 2021           # 최근 5년(사업연도 2021~): 12-09 기준
-START_DE = "20211201"       # 주요사항 조회 시작일
+START_DE = "20231201"       # 주요사항·지분 조회 시작일(12-10 사용자 결정: 최근 3년)
+EV_FROM = "2023-12-01"      # 공시 목록에서 주요사항 후보를 뽑는 시작일
 PROG = "00_안내/진행/dartdata_v1.txt"
 DESC = "00_안내/DART_항목설명.csv"
 
@@ -560,12 +561,12 @@ def scan_disclosures(dest, today_d, local_only=False):
     cand, tick = set(), {}
     if local_only:
         return cand, tick
-    for y in range(START_YEAR, today_d.year + 1):
+    for y in range(int(EV_FROM[:4]), today_d.year + 1):
         subprocess.run(["rclone", "copy", f"{dest}/07_공시/KR/{y}", os.path.join(tmp, str(y)),
                         "--include", "*_공시.csv", "--transfers", "8"], capture_output=True)
     for dp, _, fs in os.walk(tmp):
         for fn in sorted(fs):
-            if fn < "2021-12-01":
+            if fn < EV_FROM:
                 continue
             with open(os.path.join(dp, fn), encoding="utf-8-sig") as f:
                 for r in csv.DictReader(f):
@@ -706,7 +707,7 @@ def run(a):
 
     # 1) 갱신 단위 먼저
     try:
-        if a.mode in ("update", "auto"):
+        if a.mode in ("update", "auto") and ("fin" in plan or "periodic" in plan):  # 12-10: 전체재무·정기항목 중단 → plan에 없으면 갱신도 안 함
             n = 0
             for sc, ps in sorted(refresh_fin.items()):
                 st = stage_fin(api, store, cm, sc, today, periods=sorted(ps), full=False)
@@ -817,7 +818,7 @@ def main(argv=None):
     ap.add_argument("--max-calls", type=int, default=7500)
     ap.add_argument("--budget-min", type=float, default=100)
     ap.add_argument("--gap", type=float, default=0.2)
-    ap.add_argument("--plan", default="company,equity,events,fin,periodic")
+    ap.add_argument("--plan", default="company,equity,events")
     ap.add_argument("--sample", type=int, default=0, help="시험용: 상장사 중 N개만(고르게)")
     ap.add_argument("--only", default="", help="시험용: 종목코드 쉼표 목록")
     ap.add_argument("--days", type=int, default=10, help="갱신: 최근 며칠 공시를 볼지")

@@ -15,7 +15,7 @@ on:
         default: "auto"
       plan:
         description: "받을 자료(쉼표): company,equity,events,fin,periodic"
-        default: "company,equity,events,fin,periodic"
+        default: "company,equity,events"
       sample:
         description: "시험용 회사 수(0 = 전체)"
         default: "0"
@@ -57,7 +57,7 @@ jobs:
           DART_API_KEY: ${{ secrets.DART_API_KEY }}
         run: |
           python3 -m seed.dart_data "${{ inputs.mode || 'auto' }}" --out dart_data_out \
-            --plan "${{ inputs.plan || 'company,equity,events,fin,periodic' }}" \
+            --plan "${{ inputs.plan || 'company,equity,events' }}" \
             --sample "${{ inputs.sample || '0' }}" --only "${{ inputs.only || '' }}" \
             --max-calls "${{ inputs.max_calls || '7500' }}" --budget-min "${{ inputs.budget || '110' }}" \
             --tier-max "${{ inputs.tier_max || '1' }}"

@@ -1,0 +1,37 @@
+name: lens-fr
+# LENS-20261210-FR 실증연구(별도 연구 경로). 손으로만 실행. 기존 운영 코드·자료는 읽기만 하고, 결과는 지정 작업폴더에만 올린다.
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "diag / run"
+        default: diag
+permissions:
+  contents: read
+jobs:
+  fr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          pip install -q pandas pyarrow numpy scipy
+      - name: 진단
+        if: inputs.step == 'diag'
+        run: |
+          mkdir -p d/02_일봉/KR d/03_투자자·프로그램/KR d/04_재무/KR d/12_퀀트
+          # 진단용으로 앞쪽 일부 파일만 받는다
+          for S in "02_일봉/KR" "03_투자자·프로그램/KR" "04_재무/KR"; do
+            rclone lsf "seed:seed자료/$S" | awk 'NR%40==1' | head -60 > /tmp/l.txt
+            rclone copy "seed:seed자료/$S" "d/$S" --files-from /tmp/l.txt --transfers 8
+          done
+          rclone lsf "seed:seed자료/07_공시/KR" --dirs-only | head -30 > /tmp/y.txt; mkdir -p d/07_공시/KR
+          while read Y; do mkdir -p "d/07_공시/KR/$Y"; rclone lsf "seed:seed자료/07_공시/KR/$Y" > "d/07_공시/KR/$Y/_list.txt" || true; done < /tmp/y.txt
+          rclone lsf "seed:seed자료/12_퀀트" --format "ps" | head -50
+          python3 research/lens_fr/diag.py d

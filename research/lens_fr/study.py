@@ -807,14 +807,6 @@ def main():
     S["eng"] = eng
     log("엔진: 격자", {h: len(eng.grid[h]) for h in lib.HS})
 
-    reg = []
-    section("가격·거래 지표", ind_mod.build_price, W, reg)
-    section("수급 지표", ind_mod.build_flow, W, F, reg, IND.reindex(codes), shares)
-    fin_aux = section("재무 지표", ind_mod.build_fin, W, P, reg, S["mcap_use"])
-    S["reg"] = reg
-    log("지표 수", len(reg))
-    del_ids = [m["indicator_id"] for m in reg]
-    json.dump(meta, open(os.path.join(out, "실행정보.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     if "repro" not in skip and os.path.exists(S["panel"]):
         import subprocess
         json.dump({"dates": dates, "codes": codes}, open(os.path.join(out, "grid_info.json"), "w"))
@@ -833,6 +825,16 @@ def main():
         rp = os.path.join(out, "재현_결과.json")
         if os.path.exists(rp):
             S["repro"] = json.load(open(rp, encoding="utf-8"))
+    import gc
+    gc.collect()
+    reg = []
+    section("가격·거래 지표", ind_mod.build_price, W, reg)
+    section("수급 지표", ind_mod.build_flow, W, F, reg, IND.reindex(codes), shares)
+    fin_aux = section("재무 지표", ind_mod.build_fin, W, P, reg, S["mcap_use"])
+    S["reg"] = reg
+    log("지표 수", len(reg))
+    del_ids = [m["indicator_id"] for m in reg]
+    json.dump(meta, open(os.path.join(out, "실행정보.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     section("단일 지표 선별(DEV·VAL)", screen, S, eng, reg, out)
     section("후속 단계(복합·최종 표본외·민감도·가격대·산출물)", finalize, S, eng, reg, out, meta)
     open(os.path.join(out, "run_log.txt"), "w", encoding="utf-8").write("\n".join(LOG))

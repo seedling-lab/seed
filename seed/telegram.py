@@ -349,6 +349,11 @@ def collect_channel(cfg, state, out, dest, pages_override=None):
     deleted = set(state.get("deleted", []))
     pending = {int(k): v for k, v in state.get("pending", {}).items()}
     max_pages = (pages_override or cfg.get("first_pages", 3)) if first else MAX_PAGES
+    # first_days: 처음 받을 때 글 쪽 수 대신 '최근 N일'까지만 거슬러 받는다(12-10 사용자 지시: 리서치 30일·시황 7일, 대량 소급 금지).
+    cutoff = None
+    if first and not pages_override and cfg.get("first_days"):
+        cutoff = datetime.now(timezone.utc) - timedelta(days=int(cfg["first_days"]))
+        max_pages = int(cfg.get("first_pages_max", 30))
 
     got, pages = {}, 0
     msgs = get_page(ch)
@@ -361,6 +366,8 @@ def collect_channel(cfg, state, out, dest, pages_override=None):
         for p in msgs:
             got[p["id"]] = p
         min_id = min(p["id"] for p in msgs)
+        if cutoff and any(p["when"] and p["when"] < cutoff for p in msgs):
+            break
         if pages >= max_pages:
             if not first and min_id > last_id + 1:
                 stat["끝까지못감"] = 1
@@ -376,6 +383,9 @@ def collect_channel(cfg, state, out, dest, pages_override=None):
     top = max(got)
     low = min(got) if first else last_id + 1
     want = set(i for i in got if first or i > last_id)
+    if cutoff:   # 기한 밖(더 오래된) 글은 처리하지 않음
+        want = {i for i in want if not got[i]["when"] or got[i]["when"] >= cutoff}
+        low = min(want) if want else low
     # 빠진 번호: 이번 범위 안에서 못 본 번호 + 지난번에 못 받은 번호
     gaps = [i for i in range(low, top + 1) if i not in got and i not in deleted and (first or i > last_id)]
     gaps += [i for i in pending if i not in got and i not in gaps and i not in deleted]

@@ -33,3 +33,14 @@ for iid in ("F_frg20", "F_ins20", "F_pef20", "E_op_yoy"):
     z = np.load(f"dchk/{iid}.npz")
     a = z["h20"]
     print(iid, a.shape, "유한", float(np.isfinite(a).mean()), "서로다른값수(표본)", len(np.unique(a[np.isfinite(a)][:200000])), "비영", float((np.nan_to_num(a) != 0).mean()))
+# 연도별 비영 비율(외국인·기관, 모든 그룹이 동시에 0인 행 비율)
+yr = {}
+for p in sorted(glob.glob(f"{R}/*.csv")):
+    d = lib.read_flow(p)
+    if d is None: continue
+    d = d.copy(); d["y"] = d["date"].str[:4]
+    allz = (d[list(lib.FLOW_GROUPS)].fillna(0) == 0).all(axis=1)
+    for y, g in d.groupby("y"):
+        a = yr.setdefault(y, [0, 0, 0])
+        a[0] += len(g); a[1] += int(allz[g.index].sum()) if False else int(allz.loc[g.index].sum()); a[2] += int((g["frg"].fillna(0) != 0).sum())
+print("연도: [행, 전그룹0행, 외국인비영]", {y: v for y, v in sorted(yr.items())})

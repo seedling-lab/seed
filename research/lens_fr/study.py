@@ -737,7 +737,9 @@ def main():
     if os.path.exists(S["panel"]):
         meta["panel_sha256"] = hashlib.sha256(open(S["panel"], "rb").read()).hexdigest()
     log("일봉 읽기")
-    W = lib.load_bars(f"{src}/02_일봉/KR", a.limit)
+    only = set(pd.read_csv(S["info_csv"], dtype={"code": str})["code"]) if os.path.exists(S["info_csv"]) else None
+    log("종목정보 기준 종목 수(ETF 등 제외):", len(only) if only else None)
+    W = lib.load_bars(f"{src}/02_일봉/KR", a.limit, only)
     C = W["C"]
     log("일봉", C.shape, C.index[0], C.index[-1])
     dates = list(C.index)

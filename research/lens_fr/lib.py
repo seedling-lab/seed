@@ -79,24 +79,27 @@ def code_of(path):
 
 
 def wide_from_parts(parts, cols, dtype="float32"):
-    """parts: {code: DataFrame(date, cols...)} → {col: 날짜×종목 표}."""
-    allp = []
-    for c, d in parts.items():
-        d = d.copy()
-        d["code"] = c
-        allp.append(d)
-    big = pd.concat(allp, ignore_index=True)
-    out = {}
-    for k in cols:
-        out[k] = big.pivot(index="date", columns="code", values=k).sort_index().astype(dtype)
-    return out
+    """parts: {code: DataFrame(date, cols...)} → {col: 날짜×종목 표}. 메모리 절약: 미리 잡은 float32 배열에 채운다."""
+    dates = sorted(set().union(*[set(d["date"].tolist()) for d in parts.values()]))
+    di = {d: i for i, d in enumerate(dates)}
+    codes = sorted(parts)
+    arr = {k: np.full((len(dates), len(codes)), np.nan, dtype=dtype) for k in cols}
+    for j, c in enumerate(codes):
+        d = parts[c]
+        ix = np.fromiter((di[x] for x in d["date"]), dtype=np.int64, count=len(d))
+        for k in cols:
+            arr[k][ix, j] = np.asarray(d[k], dtype=dtype)
+        parts[c] = None
+    return {k: pd.DataFrame(v, index=dates, columns=codes) for k, v in arr.items()}
 
 
-def load_bars(src, limit=0):
+def load_bars(src, limit=0, only=None):
     files = sorted(glob.glob(os.path.join(src, "*.csv")))
     pick = {}
     for p in files:                       # 같은 코드 파일이 둘이면 가장 새 것
         c = code_of(p)
+        if only is not None and c not in only:
+            continue
         if c not in pick or os.path.getmtime(p) > os.path.getmtime(pick[c]):
             pick[c] = p
     parts = {}
@@ -105,6 +108,9 @@ def load_bars(src, limit=0):
             break
         d = read_bars(p)
         if d is not None and len(d):
+            for k in d.columns:
+                if k != "date":
+                    d[k] = d[k].astype("float32")
             parts[c] = d
         if i % 500 == 0:
             print(f"  일봉 {i}/{len(pick)}", flush=True)
@@ -123,6 +129,9 @@ def load_flow(src, codes):
     for i, (c, p) in enumerate(sorted(pick.items())):
         d = read_flow(p)
         if d is not None and len(d):
+            for k in d.columns:
+                if k != "date":
+                    d[k] = d[k].astype("float32")
             parts[c] = d
         if i % 500 == 0:
             print(f"  수급 {i}/{len(pick)}", flush=True)

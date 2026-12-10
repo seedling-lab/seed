@@ -30,7 +30,9 @@ def main():
     else:
         raise SystemExit(f"알 수 없는 단위 {name}")
     r = dict(r or {})
+    import resource
     r["seconds"] = round(time.time() - t, 1)
+    r["peak_self_gb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20, 2)
     os.makedirs(units.WORK, exist_ok=True)
     json.dump(r, open(f"{units.WORK}/result_{name}.json", "w", encoding="utf-8"), ensure_ascii=False, default=str)
 

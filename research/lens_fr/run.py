@@ -189,6 +189,11 @@ def run_unit(unit, deps):
     for attempt in (1, 2):
         ev(f"RUN {unit} (시도 {attempt}) 한도 {monitor.report()['cgroup_mem_limit_gb']}GB")
         res = monitor.run_child([sys.executable, "-u", "-m", "research.lens_fr.unit_main", unit], env=env)
+        try:
+            rr = json.load(open(f"{WORK}/result_{unit}.json", encoding="utf-8")) if res["rc"] == 0 else {}
+        except OSError:
+            rr = {}
+        res["peak_rss_gb"] = max(res["peak_rss_gb"], rr.get("peak_self_gb", 0))
         ev(f"END {unit}: rc={res['rc']} peak_rss={res['peak_rss_gb']}GB cgroup_peak={res['cgroup_peak_gb']}GB {res['seconds']}초 killed={res['killed_for_memory']}")
         if res["rc"] == 0:
             break
@@ -201,6 +206,10 @@ def run_unit(unit, deps):
     r = json.load(open(f"{WORK}/result_{unit}.json", encoding="utf-8"))
     pk = package(unit)
     if unit == "exist":
+        pass
+    try:
+        os.remove(f"{WORK}/result_{unit}.json")
+    except OSError:
         pass
     meta = {"inputs": inp, "result": r, "resource": res, "deps": {d: (ckpt.remote_manifest(d) or {}).get("saved_at") for d in deps}}
     man = ckpt.publish(unit, pk, meta)

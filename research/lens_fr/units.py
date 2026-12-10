@@ -580,6 +580,16 @@ def unit_bands():
 
 
 # ───────── 산출물 작성(이미 저장된 결과만 읽는다) ─────────
+def read_csv_safe(path, **kw):
+    """비어 있는 결과 파일(해당 단계 결과 0건)은 빈 표로 읽는다. 파일이 아예 없으면 None."""
+    if not os.path.exists(path):
+        return None
+    try:
+        return pd.read_csv(path, **kw)
+    except pd.errors.EmptyDataError:
+        return pd.DataFrame()
+
+
 def unit_outputs():
     out = out_dir("outputs")
     reg = json.load(open(f"{WORK}/out/screen/지표메타.json", encoding="utf-8"))
@@ -592,12 +602,12 @@ def unit_outputs():
         S["rounds"] = pd.read_csv(p)
     S["screen_rounds"] = pd.read_csv(f"{WORK}/out/screen/03_실증연구_회차별결과_단일지표선별.csv.gz")
     for k, f in (("bands", "bands/가격대_상세.csv"), ("gate", "bands/가치게이트.csv"), ("hac", "final/겹침HAC.csv")):
-        pp = f"{WORK}/out/{f}"
-        if os.path.exists(pp):
-            S[k] = pd.read_csv(pp)
-    pp = f"{WORK}/out/final/지표상관.csv"
-    if os.path.exists(pp):
-        S["corr"] = pd.read_csv(pp, index_col=0)
+        d_ = read_csv_safe(f"{WORK}/out/{f}")
+        if d_ is not None:
+            S[k] = d_
+    d_ = read_csv_safe(f"{WORK}/out/final/지표상관.csv", index_col=0)
+    if d_ is not None:
+        S["corr"] = d_
     meta = {"commit": os.environ.get("LENS_COMMIT", "local"), "start": lib.now_kst()}
     study.write_outputs(S, None, reg, out, meta)
     return {"files": sorted(os.listdir(out))}

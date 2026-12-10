@@ -1,0 +1,14 @@
+name: probe-krxkey
+on: workflow_dispatch
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      A: ${{ secrets.KRX_API_KEY }}
+      B: ${{ secrets.KRX_AUTH_KEY }}
+      C: ${{ secrets.KRX_KEY }}
+      D: ${{ secrets.KRX_OPENAPI_KEY }}
+      E: ${{ secrets.KRX_OPEN_API_KEY }}
+    steps:
+      - run: |
+          for n in A:KRX_API_KEY B:KRX_AUTH_KEY C:KRX_KEY D:KRX_OPENAPI_KEY E:KRX_OPEN_API_KEY; do v="${n%%:*}"; if [ -n "${!v}" ]; then echo "${n#*:}: 있음(길이 ${#!v})" 2>/dev/null || echo "${n#*:}: 있음"; else echo "${n#*:}: 없음"; fi; done

@@ -26,8 +26,18 @@ LOG = []
 T0 = time.time()
 
 
+def rss_gb():
+    try:
+        for ln in open("/proc/self/status"):
+            if ln.startswith("VmRSS"):
+                return int(ln.split()[1]) / 1e6
+    except Exception:  # noqa: BLE001
+        pass
+    return float("nan")
+
+
 def log(*a):
-    s = f"[{(time.time() - T0) / 60:5.1f}분] " + " ".join(str(x) for x in a)
+    s = f"[{(time.time() - T0) / 60:5.1f}분 {rss_gb():.1f}GB] " + " ".join(str(x) for x in a)
     print(s, flush=True)
     LOG.append(s)
 
@@ -185,6 +195,12 @@ def reproduce_existing(S, out):
     return S["repro"]
 
 
+class _G:  # 기존 점수 이식용 최소 격자 정보
+    def __init__(self, dates, codes, grid20):
+        self.dates, self.codes = dates, codes
+        self.grid = {h: list(range(lib.GRID0, len(dates), h)) for h in lib.HS}
+
+
 def existing_scores(S, eng, out):
     """기존 점수(복합안2)를 우리 회차 격자에 올린다 + 변형(결측 엄격, 금융업 제외)."""
     from seed import oos_check as oc
@@ -255,6 +271,12 @@ def existing_scores(S, eng, out):
     res = {}
     for v in ("base", "strict", "exfin", "noover"):
         res[v] = section(f"기존 점수 {v}", rows_for, v)
+    # 가벼운 형태(날짜×종목 DataFrame)로 저장 — 별도 프로세스에서 계산해 메인에 넘긴다
+    pk = {}
+    for v, M in res.items():
+        if M:
+            pk[v] = pd.DataFrame(M[20], index=[dates[i] for i in eng.grid[20]], columns=cols)
+    pd.to_pickle(pk, os.path.join(out, "exist_rows.pkl"))
     S["base_rows"] = res
     return res
 
@@ -665,16 +687,48 @@ def write_outputs(S, eng, reg, out, meta):
     json.dump({"meta": meta, "log_tail": LOG[-40:]}, open(os.path.join(out, "요약정보.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
 
 
+def exist_phase(src, out):
+    S = {"panel": f"{src}/12_퀀트/패널_KR.parquet", "info_csv": f"{src}/12_퀀트/종목정보_KR.csv", "fin_dir": f"{src}/04_재무/KR",
+         "idx_csv": f"{src}/idx/idx.csv", "old_summary": f"{src}/12_퀀트/표본외검증_KR/요약.json"}
+    gi = json.load(open(os.path.join(out, "grid_info.json")))
+    dates, codes = gi["dates"], gi["codes"]
+    grid20 = list(range(lib.GRID0, len(dates), 20))
+    section("기존 모형 재현(oos_check)", reproduce_existing, S, out)
+    rp = S.get("repro")
+    if rp:
+        def clean(o):
+            if isinstance(o, dict):
+                return {str(k): clean(v) for k, v in o.items()}
+            if isinstance(o, (list, tuple)):
+                return [clean(x) for x in o]
+            if isinstance(o, (np.floating, np.integer)):
+                return o.item()
+            if isinstance(o, (int, float, str, bool)) or o is None:
+                return o
+            return str(o)
+        json.dump(clean({"S": rp["S"], "ok": rp["ok"], "old": rp["old"]}), open(os.path.join(out, "재현_결과.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+
+    class E:
+        pass
+    e = _G(dates, codes, grid20)
+    section("기존 점수 격자 이식", existing_scores, S, e, out)
+    return S
+
+
 # ───────────────────────── 메인 ─────────────────────────
 def main():
+    global T0
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--skip", default="")
+    ap.add_argument("--phase", default="main")
     a = ap.parse_args()
     out = a.out
     os.makedirs(out, exist_ok=True)
+    if a.phase == "exist":
+        return exist_phase(a.src, out)
     skip = set(x for x in a.skip.split(",") if x)
     src = a.src
     S = {"panel": f"{src}/12_퀀트/패널_KR.parquet", "info_csv": f"{src}/12_퀀트/종목정보_KR.csv", "fin_dir": f"{src}/04_재무/KR",
@@ -760,8 +814,23 @@ def main():
     del_ids = [m["indicator_id"] for m in reg]
     json.dump(meta, open(os.path.join(out, "실행정보.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     if "repro" not in skip and os.path.exists(S["panel"]):
-        section("기존 모형 재현(oos_check)", reproduce_existing, S, out)
-        section("기존 점수 격자 이식", existing_scores, S, eng, out)
+        import subprocess
+        json.dump({"dates": dates, "codes": codes}, open(os.path.join(out, "grid_info.json"), "w"))
+        t = time.time()
+        rc = subprocess.call([sys.executable, "-m", "research.lens_fr.study", "--src", src, "--out", out, "--phase", "exist"])
+        log(f"기존 모형 재현·점수 이식(별도 프로세스) 종료코드 {rc} ({time.time() - t:.0f}초)")
+        pk = os.path.join(out, "exist_rows.pkl")
+        if os.path.exists(pk):
+            D_ = pd.read_pickle(pk)
+            res = {}
+            for v, df_ in D_.items():
+                M = {h: np.full((len(eng.grid[h]), len(codes)), np.nan, dtype="float32") for h in lib.HS}
+                M[20] = df_.reindex(columns=codes).to_numpy(dtype="float32")
+                res[v] = M
+            S["base_rows"] = res
+        rp = os.path.join(out, "재현_결과.json")
+        if os.path.exists(rp):
+            S["repro"] = json.load(open(rp, encoding="utf-8"))
     section("단일 지표 선별(DEV·VAL)", screen, S, eng, reg, out)
     section("후속 단계(복합·최종 표본외·민감도·가격대·산출물)", finalize, S, eng, reg, out, meta)
     open(os.path.join(out, "run_log.txt"), "w", encoding="utf-8").write("\n".join(LOG))

@@ -90,7 +90,10 @@ jobs:
           done
           pip install -q zstandard 2>/dev/null || true
           SKIP=""; [ "$STEP" = smoke ] && SKIP="--skip repro"
-          python3 -m research.lens_fr.study --src d --out out --limit $LIM $SKIP 2>&1 | tee out_log.txt | tail -400
+          mkdir -p out
+          ( while sleep 90; do rclone copyto out_log.txt "seed:리서치자료/LENS_FR/run/out_log_live.txt" 2>/dev/null; done ) &
+          python3 -u -m research.lens_fr.study --src d --out out --limit $LIM $SKIP > out_log.txt 2>&1 || echo "종료코드 $?"
+          tail -60 out_log.txt
       - name: 결과를 비공개 드라이브에 올리기
         if: always() && (inputs.step == 'run' || inputs.step == 'smoke')
         run: |

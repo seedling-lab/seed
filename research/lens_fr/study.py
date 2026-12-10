@@ -198,7 +198,7 @@ def reproduce_existing(S, out):
 class _G:  # 기존 점수 이식용 최소 격자 정보
     def __init__(self, dates, codes, grid20):
         self.dates, self.codes = dates, codes
-        self.grid = {h: list(range(lib.GRID0, len(dates), h)) for h in lib.HS}
+        self.grid = {h: list(range(lib.GRID0, len(dates) - h - 2, h)) for h in lib.HS}
 
 
 def existing_scores(S, eng, out):
@@ -687,13 +687,14 @@ def write_outputs(S, eng, reg, out, meta):
     json.dump({"meta": meta, "log_tail": LOG[-40:]}, open(os.path.join(out, "요약정보.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
 
 
-def exist_phase(src, out):
+def exist_phase(src, out, do_repro=True, do_scores=True):
     S = {"panel": f"{src}/12_퀀트/패널_KR.parquet", "info_csv": f"{src}/12_퀀트/종목정보_KR.csv", "fin_dir": f"{src}/04_재무/KR",
          "idx_csv": f"{src}/idx/idx.csv", "old_summary": f"{src}/12_퀀트/표본외검증_KR/요약.json"}
     gi = json.load(open(os.path.join(out, "grid_info.json")))
     dates, codes = gi["dates"], gi["codes"]
     grid20 = list(range(lib.GRID0, len(dates), 20))
-    section("기존 모형 재현(oos_check)", reproduce_existing, S, out)
+    if do_repro:
+        section("기존 모형 재현(oos_check)", reproduce_existing, S, out)
     rp = S.get("repro")
     if rp:
         def clean(o):
@@ -711,7 +712,8 @@ def exist_phase(src, out):
     class E:
         pass
     e = _G(dates, codes, grid20)
-    section("기존 점수 격자 이식", existing_scores, S, e, out)
+    if do_scores:
+        section("기존 점수 격자 이식", existing_scores, S, e, out)
     return S
 
 
@@ -729,6 +731,10 @@ def main():
     os.makedirs(out, exist_ok=True)
     if a.phase == "exist":
         return exist_phase(a.src, out)
+    if a.phase == "exist_repro":
+        return exist_phase(a.src, out, True, False)
+    if a.phase == "exist_scores":
+        return exist_phase(a.src, out, False, True)
     skip = set(x for x in a.skip.split(",") if x)
     src = a.src
     S = {"panel": f"{src}/12_퀀트/패널_KR.parquet", "info_csv": f"{src}/12_퀀트/종목정보_KR.csv", "fin_dir": f"{src}/04_재무/KR",

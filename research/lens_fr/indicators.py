@@ -8,13 +8,19 @@ import pandas as pd
 from .lib import FLOW_GROUPS
 
 REG = []   # (meta dict, 계산 함수 이름)
+SINK = None   # 지정하면 add() 가 점수 표를 보관하지 않고 SINK(meta, S) 로 넘긴 뒤 곧바로 해제한다(메모리 통제)
 
 
 def add(reg, iid, area, name, formula, cols, unit, min_hist, avail, missing, direction, criteria, applies, S):
-    S = S.astype("float32")
-    reg.append({"indicator_id": iid, "영역": area, "명칭": name, "계산식": formula, "필요 컬럼": cols, "단위": unit,
-                "최소 이력": min_hist, "정보 이용 가능 시점": avail, "결측 처리": missing, "방향": direction,
-                "평가/검토 기준": criteria, "적용 대상": applies, "_S": S})
+    meta = {"indicator_id": iid, "영역": area, "명칭": name, "계산식": formula, "필요 컬럼": cols, "단위": unit,
+            "최소 이력": min_hist, "정보 이용 가능 시점": avail, "결측 처리": missing, "방향": direction,
+            "평가/검토 기준": criteria, "적용 대상": applies}
+    if SINK is not None:
+        SINK(meta, S)
+        reg.append(meta)
+        return
+    meta["_S"] = S.astype("float32")
+    reg.append(meta)
 
 
 def roll_sum(X, w, frac=0.75):

@@ -1,17 +1,22 @@
 name: lens-fr
-# LENS-20261210-FR 실증연구(별도 연구 경로). 손으로만 실행. 기존 운영 코드·자료는 읽기만 하고, 결과는 지정 작업폴더에만 올린다.
+# LENS-20261210-FR 실증연구(별도 연구 경로). 손으로만 실행. 운영 코드·자료는 읽기만 한다. 결과·체크포인트는 비공개 드라이브(리서치자료/LENS_FR)에만 저장한다.
 on:
   workflow_dispatch:
     inputs:
       step:
-        description: "diag / run"
-        default: diag
+        description: "all(관문→본 실행) / gate / run"
+        default: all
 permissions:
   contents: read
+concurrency:
+  group: lens-fr
+  cancel-in-progress: false
 jobs:
   fr:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 350
+    env:
+      LENS_COMMIT: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -20,83 +25,27 @@ jobs:
         env:
           RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
         run: |
+          set -euo pipefail
           tools/rclone_setup.sh
-          pip install -q pandas pyarrow numpy scipy
-      - name: 진단
-        if: inputs.step == 'diag'
+          pip install -q pandas pyarrow numpy scipy psutil zstandard
+          python3 -c "from research.lens_fr import monitor; import json; print(json.dumps(monitor.report()))"
+      - name: 관문(내부 승인 시험)
+        if: inputs.step == 'all' || inputs.step == 'gate'
         run: |
-          mkdir -p d/02_일봉/KR d/03_투자자·프로그램/KR d/04_재무/KR d/12_퀀트
-          # 진단용으로 앞쪽 일부 파일만 받는다
-          for S in "02_일봉/KR" "03_투자자·프로그램/KR" "04_재무/KR"; do
-            rclone lsf "seed:seed자료/$S" | awk 'NR%40==1' | head -60 > /tmp/l.txt
-            rclone copy "seed:seed자료/$S" "d/$S" --files-from /tmp/l.txt --transfers 8
-          done
-          rclone lsf "seed:seed자료/07_공시/KR" --dirs-only | head -30 > /tmp/y.txt; mkdir -p d/07_공시/KR
-          while read Y; do mkdir -p "d/07_공시/KR/$Y"; rclone lsf "seed:seed자료/07_공시/KR/$Y" > "d/07_공시/KR/$Y/_list.txt" || true; done < /tmp/y.txt
-          rclone lsf "seed:seed자료/12_퀀트" --format "ps" | head -50
-          python3 research/lens_fr/diag.py d
-      - name: 진단 2
-        if: inputs.step == 'diag2'
+          set -euo pipefail
+          python3 -u -m research.lens_fr.gate
+      - name: 본 실행(분할·영구 저장·재개)
+        if: inputs.step == 'all' || inputs.step == 'run'
         run: |
-          mkdir -p d/02_일봉/KR d/03_투자자·프로그램/KR d/04_재무/KR d/12_퀀트 d/idx d/07_공시/KR
-          for S in "02_일봉/KR" "03_투자자·프로그램/KR"; do
-            rclone lsf "seed:seed자료/$S" | awk 'NR%40==1' | head -60 > /tmp/l.txt
-            rclone copy "seed:seed자료/$S" "d/$S" --files-from /tmp/l.txt --transfers 8
-          done
-          rclone copy "seed:seed자료/12_퀀트" d/12_퀀트 --include "패널_KR.parquet" --include "종목정보_KR.csv"
-          F=$(rclone lsf "seed:seed자료/05_시장/지수/2026" --include "*_국내지수.csv" | sort | tail -1); rclone copyto "seed:seed자료/05_시장/지수/2026/$F" d/idx/idx.csv
-          Y=$(rclone lsf "seed:seed자료/07_공시/KR" --dirs-only | tr -d '/')
-          for y in $Y; do mkdir -p d/07_공시/KR/$y; done
-          L=$(rclone lsf "seed:seed자료/07_공시/KR/2025" | sed -n '100p;150p;200p'); for f in $L; do rclone copyto "seed:seed자료/07_공시/KR/2025/$f" "d/07_공시/KR/2025/$f"; done
-          for y in $Y; do n=$(rclone lsf "seed:seed자료/07_공시/KR/$y" | wc -l); echo "공시 $y $n"; done > /tmp/cnt.txt || true
-          python3 research/lens_fr/diag2.py d
-          cat /tmp/cnt.txt | tr '\n' ' '
-          echo; rclone lsf "seed:" --drive-root-folder-id 1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB | head
-      - name: 폴더 접근 시험
-        if: inputs.step == 'rtest'
+          set -euo pipefail
+          mkdir -p work
+          LENS_REMOTE="seed:리서치자료/LENS_FR/ckpt" LENS_LIMIT=0 python3 -u -m research.lens_fr.run
+      - name: 내부 기록 저장
+        if: always()
         run: |
-          echo "--- 루트 폴더 이름"; rclone lsf "seed:" --dirs-only 2>&1 | head -20
-          echo "--- 작업폴더(ID)"; rclone lsf "seed:" --drive-root-folder-id 1PtVOqJKOcz7f_TTi3izt8EAZK5CVyBuB 2>&1 | head -20
-          echo "--- 설정 범위"; rclone config show seed 2>/dev/null | grep -E "^(type|scope|team_drive|root_folder_id)" || true
-          echo "--- 기타 자료"; rclone lsf "seed:seed자료/15_KRX" 2>&1 | head; rclone lsf "seed:seed자료/05_시장" 2>&1 | head; rclone lsf "seed:seed자료/05_시장/지수" 2>&1 | head -5; rclone lsf "seed:seed자료/02_일봉" 2>&1 | head; rclone lsf "seed:seed자료/02_일봉/지수" 2>&1 | head -5; rclone lsf "seed:seed자료/14_DART" 2>&1 | head
-      - name: 본 실행
-        if: inputs.step == 'run' || inputs.step == 'smoke'
-        env:
-          STEP: ${{ inputs.step }}
-        run: |
-          set -e
-          LIM=0; [ "$STEP" = smoke ] && LIM=150
-          mkdir -p d/idx d/12_퀀트/표본외검증_KR d/07_공시/KR d/15_KRX
-          for S in "02_일봉/KR" "03_투자자·프로그램/KR" "04_재무/KR"; do
-            mkdir -p "d/$S"
-            if [ "$LIM" -gt 0 ]; then
-              rclone lsf "seed:seed자료/$S" | head -$LIM > /tmp/l.txt
-              rclone copy "seed:seed자료/$S" "d/$S" --files-from /tmp/l.txt --transfers 16 --checkers 16
-            else
-              rclone copy "seed:seed자료/$S" "d/$S" --transfers 16 --checkers 16 --retries 5 --low-level-retries 20 --stats-one-line --stats 120s > /tmp/rc.txt 2>&1 || true
-              tail -2 /tmp/rc.txt
+          set -euo pipefail
+          for D in work work_gate; do
+            if [ -f "$D/run_events.log" ]; then
+              rclone copyto "$D/run_events.log" "seed:리서치자료/LENS_FR/ckpt_logs/$D-${{ github.run_id }}.log"
             fi
-            echo "$(date +%H:%M) $S $(ls "d/$S" | wc -l)개 $(du -sh d | cut -f1) 남은 $(df -h . | tail -1 | awk '{print $4}')"
           done
-          rclone copy "seed:seed자료/07_공시/KR" d/07_공시/KR --transfers 16 --checkers 16 --retries 5 --stats-one-line --stats 120s > /tmp/rc.txt 2>&1 || true
-          tail -1 /tmp/rc.txt; echo "$(date +%H:%M) 공시 $(find d/07_공시 -type f | wc -l)개 $(du -sh d | cut -f1)"
-          rclone copy "seed:seed자료/15_KRX" d/15_KRX --transfers 8 2>&1 | tail -1
-          echo "$(date +%H:%M) KRX $(du -sh d | cut -f1)"
-          rclone copy "seed:seed자료/12_퀀트" d/12_퀀트 --include "패널_KR.parquet" --include "종목정보_KR.csv" 2>&1 | tail -1
-          rclone copy "seed:seed자료/12_퀀트/표본외검증_KR" d/12_퀀트/표본외검증_KR 2>&1 | tail -1
-          for Y in 2026 2025; do
-            F=$(rclone lsf "seed:seed자료/05_시장/지수/$Y" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1)
-            if [ -n "$F" ]; then rclone copyto "seed:seed자료/05_시장/지수/$Y/$F" d/idx/idx.csv; break; fi
-          done
-          pip install -q zstandard 2>/dev/null || true
-          SKIP=""; [ "$STEP" = smoke ] && SKIP="--skip repro"
-          mkdir -p out
-          ( while sleep 90; do rclone copyto out_log.txt "seed:리서치자료/LENS_FR/run/out_log_live.txt" 2>/dev/null; done ) &
-          python3 -u -m research.lens_fr.study --src d --out out --limit $LIM $SKIP > out_log.txt 2>&1 || echo "종료코드 $?"
-          tail -60 out_log.txt
-      - name: 결과를 비공개 드라이브에 올리기
-        if: always() && (inputs.step == 'run' || inputs.step == 'smoke')
-        run: |
-          ls -la out 2>/dev/null | head -40 || true
-          [ -d out ] && cp out_log.txt out/ 2>/dev/null || true
-          [ -d out ] && rclone copy out "seed:리서치자료/LENS_FR/${{ inputs.step }}" -v 2>&1 | grep -E "Copied|ERROR" | tail -30 || true

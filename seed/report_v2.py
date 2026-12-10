@@ -169,7 +169,7 @@ def head_block(day, D, sm):
     rows = [("작성일", f"{day} ({WD[d.weekday()]})"), ("자료 기준일", f"{esc(asof)} 종가 (직전 거래일)" if asof else "—")]
     if sdate and sdate != asof:
         rows.append(("시장 동향 기준일", esc(sdate)))
-    rows.append(("대상", "국내 상장 주식 중 유동성 기준 통과 종목 " + (f"{D['n_universe']:,}개" if D.get("n_universe") else "")))
+    rows.append(("종목 평가 대상", "국내 상장 주식 중 유동성 기준(20일 평균 거래대금 10억원·종가 1,000원 이상) 통과 종목 " + (f"{D['n_universe']:,}개" if D.get("n_universe") else "")))
     t = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in rows)
     return (f"<div class='title'>국내 주식시장 일일 수치 보고서</div><table class='meta'>{t}</table>")
 
@@ -292,7 +292,7 @@ def sec_market(sm):
             rows.append((lab, v))
     if rows:
         h.append("<div class='half'><div class='cap'>전체 시장</div><table class='t kv w'><tbody>" + "".join(f"<tr><th>{esc(a)}</th><td>{esc(c)}</td></tr>" for a, c in rows) + "</tbody></table>"
-                 "<p class='note'>전체 시장 = 코스피·코스닥 상장 주식(ETF·ETN 등 제외). 상승·하락·보합은 전일 종가 대비 등락률이 0 초과·0 미만·0(거래 있음)인 종목, 거래 없음은 당일 거래량 0인 종목이며 서로 겹치지 않습니다.</p></div>")
+                 "<p class='note'>전체 시장 = 유동성 기준 적용 전 코스피·코스닥 상장 주식(ETF·ETN 등 제외, 종목 평가 대상과 다름). 상승·하락·보합은 전일 종가 대비 등락률이 0 초과·0 미만·0(거래 있음)인 종목, 거래 없음은 당일 거래량 0인 종목이며 서로 겹치지 않습니다.</p></div>")
     sec = [r for r in sm.get("sectors", []) if len(r) >= 7]
     if sec:
         def sect_tbl(rows_, title):
@@ -463,7 +463,8 @@ LIMITS = [
     "생존편향: 분석 대상이 현재 상장 종목에 한정되어 상장폐지 종목이 빠져 있으며, 그 영향 수준은 미검증입니다.",
     "재무자료: 정정 공시로 수정된 값의 영향은 미검증이며, 재무 공개 시점은 실제 공시일이 아닌 추정일(분기말+45일, 결산기말+90일)입니다.",
     "시가총액: 과거 시가총액은 현재 상장주식수 × 수정종가로 근사한 값이며 당시 실제 주식수를 반영하지 않습니다.",
-    "F17·F19는 간이 계산이며 F18은 컨센서스가 아닌 EPS 시계열 기반입니다. 수수료·세금·호가·거래정지 등 실거래 제약은 재현하지 않았습니다.",
+    "F17·F19는 간이 계산이며 F18은 컨센서스가 아닌 EPS 시계열 기반입니다.",
+    "거래비용은 일률적으로 0.3%를 적용하였으며, 실제 수수료·세금·호가 및 거래정지 등에 따른 개별 거래 제약은 반영하지 않았습니다.",
 ]
 
 

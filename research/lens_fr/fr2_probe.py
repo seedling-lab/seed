@@ -7,24 +7,9 @@ def sh(a):
     return subprocess.run(a, capture_output=True, text=True, check=True).stdout
 
 os.makedirs("probe", exist_ok=True)
-sh(["rclone", "copyto", f"{SRC}/15_KRX/종목기본정보.csv", "probe/kb.csv"])
-kb = pd.read_csv("probe/kb.csv", dtype=str, encoding="utf-8-sig")
-print("종목기본정보 열:", list(kb.columns), "행", len(kb))
-for c in kb.columns:
-    if kb[c].nunique() <= 25:
-        print("  값 분포", c, kb[c].value_counts(dropna=False).to_dict())
-sh(["rclone", "copyto", f"{SRC}/15_KRX/상장주식수_시가총액/2023/2023-12.csv", "probe/m.csv"])
-m = pd.read_csv("probe/m.csv", dtype=str, encoding="utf-8-sig")
-print("월 파일 열:", list(m.columns), "행", len(m))
-for c in m.columns:
-    if m[c].nunique() <= 12:
-        print("  값 분포", c, m[c].value_counts(dropna=False).to_dict())
-dts = sorted(m["기준일"].unique()) if "기준일" in m.columns else []
-print("기준일 범위", dts[:2], dts[-2:], "일수", len(dts))
 # 공시 코드 vs 일봉 코드
 os.makedirs("probe/rel", exist_ok=True)
 sh(["rclone", "copy", f"{SRC}/07_공시/KR", "probe/rel", "--transfers", "16"])
-info = pd.read_csv(sh(["bash", "-c", "true"]) and "probe/kb.csv", dtype=str, encoding="utf-8-sig")
 bars = json.loads(sh(["rclone", "lsjson", "--files-only", f"{SRC}/02_일봉/KR"]))
 bc = {os.path.basename(x["Path"])[:-4].split("_")[0] for x in bars}
 rc = {}

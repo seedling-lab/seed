@@ -1,0 +1,91 @@
+name: report-fix-test
+# 보고서 개선 시험(작업 브랜치 전용). 점수 방식·공시일 비교. 결과는 seed자료/99_시험/보고서개선_20261211 에만.
+# 메리츠·메일·추천기록·운영 파일 안 건드림. 로그에는 개수·비율·통계만.
+on:
+  push:
+    branches: [report-improve-20261211]
+    paths: ["research/report_fix/**", ".github/workflows/report-fix-test.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: report-fix-test
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 비교 실행
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          pip install -q pandas pyarrow
+          mkdir -p q fin rel out
+          rclone copy "seed:seed자료/12_퀀트" q --include "패널_KR.parquet" --include "종목정보_KR.csv"
+          rclone copy "seed:seed자료/04_재무/KR" fin --transfers 16 --checkers 16 --stats-one-line --stats 120s 2>&1 | tail -1
+          rclone copy "seed:seed자료/07_공시/KR" rel --transfers 16 --checkers 16 --stats-one-line --stats 120s 2>&1 | tail -1
+          echo "재무 $(ls fin | wc -l)개, 공시 연도 $(ls rel | wc -l)개"
+          for Y in $(TZ=Asia/Seoul date +%Y) $(( $(TZ=Asia/Seoul date +%Y) - 1 )); do
+            F=$(rclone lsf "seed:seed자료/05_시장/지수/$Y" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1)
+            if [ -n "$F" ]; then rclone copyto "seed:seed자료/05_시장/지수/$Y/$F" q/idx.csv; break; fi
+          done
+          cp research/report_fix/00_사전설정.md out/
+          set -o pipefail
+          python3 -m research.report_fix.compare --panel q/패널_KR.parquet --info q/종목정보_KR.csv --fin fin --idx q/idx.csv --rel rel --out out 2>&1 | tee out/실행로그.txt
+      - name: 결과 올리기(시험 폴더만)
+        if: always()
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh >/dev/null 2>&1 || true
+          rclone copy out "seed:seed자료/99_시험/보고서개선_20261211/비교" -v 2>&1 | grep -E 'Copied|ERROR' || true
+  pdf:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pdf]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 수정 전후 PDF(같은 기준일 자료, 메일·기록 없음)
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core >/dev/null 2>&1 || true
+          pip install -q pandas pyarrow weasyprint markdown
+          D=2026-12-11
+          mkdir -p q fin sum orig new pv
+          rclone copy "seed:seed자료/12_퀀트" q --include "패널_KR.parquet" --include "종목정보_KR.csv" --include "추천기록_KR.csv"
+          rclone copy "seed:seed자료/04_재무/KR" fin --transfers 16 --checkers 16 2>&1 | tail -1
+          for Y in 2026 2025; do F=$(rclone lsf "seed:seed자료/05_시장/지수/$Y" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1); [ -n "$F" ] && rclone copyto "seed:seed자료/05_시장/지수/$Y/$F" q/idx.csv && break; done
+          rclone copyto "seed:seed자료/12_퀀트/최신_국내_수치.md" orig/q.md
+          rclone copyto "seed:seed자료/12_퀀트/최신_국내_수치.json" orig/q.json
+          rclone copyto "seed:seed자료/12_퀀트/표본외검증_KR/검증결과.md" sum/oos.md || true
+          F=$(rclone lsf "seed:seed자료/09_요약/KR/2026" | grep '^2026-12-10' | grep '_요약.md$' | head -1); echo "요약 파일: ${F:-없음}"
+          [ -n "$F" ] && rclone copyto "seed:seed자료/09_요약/KR/2026/$F" sum/s.md && rclone copyto "seed:seed자료/09_요약/KR/2026/${F%.md}.json" sum/s.json 2>/dev/null || true
+          # 추천기록은 임시 사본만(12-10 선정분은 빼고 다시 계산 — 같은 날 다시 돌린 것과 같음). 드라이브에 안 올림.
+          python3 - <<'PY'
+          import pandas as pd
+          L = pd.read_csv("q/추천기록_KR.csv", dtype={"code": str})
+          L[L["date"].astype(str) < "2026-12-10"].to_csv("/tmp/log.csv", index=False)
+          PY
+          python3 -m seed.quant analyze KR --panel q/패널_KR.parquet --log /tmp/log.csv --out new/q.md --info q/종목정보_KR.csv --fin fin --idx q/idx.csv 2>&1 | grep -E '^분석|실패' || true
+          python3 - <<'PY'
+          import json
+          a, b = json.load(open("orig/q.json")), json.load(open("new/q.json"))
+          same = [x["code"] for x in a["picks"]] == [x["code"] for x in b["picks"]]
+          print("기준일", a["asof"], b["asof"], "· 상위 20 같음" if same else "· 상위 20 다름(자료 갱신 차이)", "· track2", len(b.get("track2", [])))
+          PY
+          python3 -m seed.report_v2 --quant orig/q.md --summary sum/s.md --oos sum/oos.md --day $D --out "pv/수정전_${D}.pdf"
+          REPORT_FIX=1 python3 -m seed.report_v2 --quant new/q.md --summary sum/s.md --oos sum/oos.md --day $D --out "pv/수정후_${D}.pdf"
+          REPORT_FIX=1 python3 -m seed.report_v2 --quant new/q.md --summary sum/s.md --oos sum/oos.md --day $D --out pv/수정후.html
+          rclone copy pv "seed:seed자료/99_시험/보고서개선_20261211/PDF" -v 2>&1 | grep -E 'Copied|ERROR' || true

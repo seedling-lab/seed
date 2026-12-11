@@ -384,13 +384,13 @@ PLAN_W = 0.2
 PLAN_NAME = "국내 복합안2 — 52주 고점+F06 / F17+F19, F18 20% · 야간 수익률 상위 10% 제외"
 
 
-def kr_plan_inputs(df, C, info_path, fin_dir, idx_path):
+def kr_plan_inputs(df, C, info_path, fin_dir, idx_path, rel_dir=None):
     """새 방식에 필요한 신호(F06·F10·F17·F18·F19). → (dict, '') 또는 (None, 이유)."""
     if not (info_path and os.path.exists(info_path)):
         return None, "종목정보 없음"
     if not (fin_dir and os.path.isdir(fin_dir)):
         return None, "재무 자료 없음"
-    from .finfactors import fin_codes_from_index, fin_factors, load_fin_long, pit_wide
+    from .finfactors import fin_codes_from_index, fin_factors, load_fin_long, load_release, pit_wide
     from .newfactors import new_factors
     codes = fin_codes_from_index(idx_path)
     if not codes:
@@ -400,7 +400,12 @@ def kr_plan_inputs(df, C, info_path, fin_dir, idx_path):
     if O is None or IND is None:
         return None, "시가·업종 자료 없음"
     nf = new_factors(Cc, V, R, O, IND, IDXR)
-    P = pit_wide(load_fin_long(fin_dir, Cc.columns), Cc.index, lag_q=45, lag_y=90)
+    # 12-11 사용자 결정: 재무 공개일은 정기보고서 실제 최초 접수일 우선(없으면 추정일). 접수 자료가 없으면 추정일만(기존 동작).
+    rel = load_release(rel_dir) if rel_dir else None
+    if rel is not None:
+        print(f"재무 공개일: 실제 접수 기록 {len(rel):,}건" if len(rel) else "재무 공개일: 접수 기록 없음 — 추정일 사용")
+    P = pit_wide(load_fin_long(fin_dir, Cc.columns), Cc.index, lag_q=45, lag_y=90,
+                 release=rel if rel is not None and len(rel) else None, release_mode="act")
     ff = fin_factors(P, Cc, MCAP, IND, codes)
     is_fin = IND.reindex(Cc.columns).isin(codes).to_numpy()
     ff["sue"] = ff["sue"].loc[:, ~is_fin].reindex(columns=Cc.columns)      # 금융업은 F17·F19 처럼 F18 도 없음
@@ -475,6 +480,41 @@ def track(log, C, market, today):
     return sorted(out, reverse=True)
 
 
+def track_trade(log, C, O, U, cost=COST):
+    """보고서 개선(작업 브랜치): 관찰 성과 두 가지를 같은 비교 대상으로.
+    관찰 = 선정일 종가 → 최근 종가. 매매 가능 = 선정 다음 거래일 시가 → 최근 종가, 비용 차감(보고서가 다음 날 아침 발송).
+    비교 대상 = 선정일 유동성 통과 종목 평균(보고서 주석과 같은 정의). 매매 가능 쪽 비교 대상도 같은 시가 기준, 비용은 선정 종목에만."""
+    if log is None or log.empty or O is None:
+        return []
+    if "kind" in log:
+        log = log[log["kind"].fillna("pick") == "pick"]
+    last = C.index[-1]
+    out = []
+    for d, g in log.groupby("date"):
+        if d not in C.index or d >= last:
+            continue
+        i = C.index.get_loc(d)
+        u = U.loc[d].fillna(False) if d in U.index else None
+        bench = list(u[u].index) if u is not None else []
+        codes = list(g["code"].astype(str))
+        p1 = C.loc[last]
+        r_obs = (p1 / C.loc[d] - 1).replace([np.inf, -np.inf], np.nan)
+        mine_o = r_obs.reindex(codes).dropna()
+        if mine_o.empty or len(bench) < 50:
+            continue
+        row = {"date": str(d), "days": int(C.index.get_loc(last) - i), "n": int(len(mine_o)),
+               "obs_mine": mine_o.mean() * 100, "obs_all": r_obs.reindex(bench).mean() * 100, "obs_up": (mine_o > 0).mean() * 100,
+               "trd_days": None, "trd_n": 0, "trd_mine": None, "trd_all": None, "trd_miss": 0}
+        if i + 1 < len(C.index) and C.index[i + 1] <= last:
+            o1 = O.iloc[i + 1]
+            r_trd = (p1 / o1 - 1).replace([np.inf, -np.inf], np.nan)
+            mt = r_trd.reindex(codes)
+            row.update({"trd_days": int(C.index.get_loc(last) - i - 1), "trd_n": int(mt.notna().sum()), "trd_miss": int(mt.isna().sum()),
+                        "trd_mine": mt.mean() * 100 - cost if mt.notna().any() else None, "trd_all": r_trd.reindex(bench).mean() * 100})
+        out.append(row)
+    return sorted(out, key=lambda x: x["date"], reverse=True)
+
+
 def holdings(log, C, sc, d, picks, excluded=()):
     """보유 장부를 기록에서 되살린다. 진입=상위 20 첫 등장, 청산=20거래일 경과 또는 상위 20% 밖."""
     held = {}
@@ -511,7 +551,7 @@ def holdings(log, C, sc, d, picks, excluded=()):
     return new, exits, keep
 
 
-def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=None, idx=None):
+def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=None, idx=None, rel=None):
     df = load_panel(panel)
     df = df[df["date"] >= START[market]]
     n = df.groupby("date")["code"].count().sort_index()
@@ -531,7 +571,7 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
     plan, why_not, excl = None, "", set()
     if market == "KR":
         try:
-            pf, why_not = kr_plan_inputs(df, C, info, fin, idx)
+            pf, why_not = kr_plan_inputs(df, C, info, fin, idx, rel)
             if pf is not None:
                 plan = {**f, **pf}
         except Exception as e:  # 새 방식이 깨져도 보고서는 나가야 함
@@ -694,6 +734,12 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
     else:
         L.append("아직 없음(오늘부터 쌓임).")
     L.append("")
+    try:  # 보고서 개선(작업 브랜치): 같은 비교 대상(유동성 통과)·매매 가능 성과. JSON 에만 더하고 기존 값은 그대로.
+        O_ = wide(df, "open").reindex_like(C) if "open" in df and df["open"].notna().any() else None
+        D["track2"] = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in x.items()} for x in track_trade(log, C, O_, U)[:15]]
+        D["track2_cost"] = COST
+    except Exception as e:  # noqa: BLE001
+        print("매매 가능 성과 계산 실패(무시):", repr(e))
 
     log = log[log["date"] != d]   # 같은 날 다시 돌리면 그날 추천은 새것으로
     parts = [log]
@@ -743,6 +789,7 @@ def main(argv=None):
     ap.add_argument("--info", default="")
     ap.add_argument("--fin", default="")
     ap.add_argument("--idx", default="")
+    ap.add_argument("--rel", default="", help="07_공시/KR 사본(있으면 재무 공개일을 실제 접수일로)")
     a = ap.parse_args(argv)
     if a.mode == "build":
         keep = None
@@ -760,7 +807,7 @@ def main(argv=None):
         print(text)
         open(a.out, "w", encoding="utf-8").write(text + "\n")
     else:
-        analyze(a.market, a.panel, a.date, a.log, a.out, names_of(a.market), a.info or None, a.fin or None, a.idx or None)
+        analyze(a.market, a.panel, a.date, a.log, a.out, names_of(a.market), a.info or None, a.fin or None, a.idx or None, a.rel or None)
     return 0
 
 

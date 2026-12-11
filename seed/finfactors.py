@@ -56,7 +56,10 @@ def load_fin_long(src, codes=None):
     return pd.concat(parts, ignore_index=True)
 
 
-def pit_wide(fin_long, dates, lag_q=45, lag_y=90, q4_use_lag_y=True):
+def pit_wide(fin_long, dates, lag_q=45, lag_y=90, q4_use_lag_y=True, release=None, release_mode="act"):
+    """release(선택, 기본 None = 기존 동작 그대로): DataFrame[code, ym, first, corr_last] — 정기보고서 실제 접수일.
+    release_mode "act" = 실제 최초 접수일이 있으면 그 날, 없으면 추정일. "act_corr" = 거기에 정정 이력 분기는
+    마지막 정정 접수일부터(값이 최신 정정본이라 그 전에는 알 수 없었음)."""
     dates_orig = pd.Index(dates)
     dates_dt = pd.to_datetime(dates_orig)
     if getattr(dates_dt, "tz", None) is not None:
@@ -104,6 +107,8 @@ def pit_wide(fin_long, dates, lag_q=45, lag_y=90, q4_use_lag_y=True):
     av_q = (month_end + pd.to_timedelta(lag_q, unit="D")).to_numpy(dtype="datetime64[ns]")[:, None]
     av_y = (month_end + pd.to_timedelta(lag_y, unit="D")).to_numpy(dtype="datetime64[ns]")[:, None]
     avail = np.where(is_q4, av_y, av_q) if q4_use_lag_y else np.broadcast_to(av_q, (n_m, n_c))
+    if release is not None and len(release):
+        avail = apply_release(avail, all_months, all_codes, release, release_mode)
 
     def ext(table, item):
         sub = df_q.loc[(df_q["표"] == table) & (df_q["항목"] == item), ["m_idx", "code", "값"]]
@@ -195,9 +200,65 @@ def pit_wide(fin_long, dates, lag_q=45, lag_y=90, q4_use_lag_y=True):
     return P
 
 
+def load_release(src, y0=2009):
+    """07_공시/KR/연/날짜_공시.csv → 정기보고서(사업·반기·분기) 최초 접수일·마지막 정정 접수일. 없거나 못 읽으면 빈 표."""
+    import glob
+    rows = []
+    if not (src and os.path.isdir(src)):
+        return pd.DataFrame(columns=["code", "ym", "first", "corr_last", "n_corr"])
+    for y in sorted(os.listdir(src)):
+        if not y.isdigit() or int(y) < y0:
+            continue
+        for p in sorted(glob.glob(os.path.join(src, y, "*.csv"))):
+            try:
+                d = pd.read_csv(p, encoding="utf-8-sig", dtype=str, usecols=["접수일자", "종목코드", "보고서명"])
+            except Exception:
+                continue
+            d = d[d["종목코드"].notna() & d["보고서명"].str.contains("사업보고서|반기보고서|분기보고서", na=False)]
+            if d.empty:
+                continue
+            m = d["보고서명"].str.extract(r"(\d{4})\.(\d{2})\)")
+            d = d.assign(ym=(m[0] + m[1]), corr=d["보고서명"].str.startswith("["))
+            d = d[d["ym"].notna() & ~d["보고서명"].str.contains("감사보고서|첨부추가|\\[발행조건확정\\]", na=False)]
+            rd = pd.to_datetime(d["접수일자"].str.replace("-", ""), format="%Y%m%d", errors="coerce")
+            rows.append(pd.DataFrame({"code": d["종목코드"].str.strip().str.zfill(6), "ym": d["ym"].astype(int),
+                                      "rdate": rd, "corr": d["corr"].to_numpy()}))
+    if not rows:
+        return pd.DataFrame(columns=["code", "ym", "first", "corr_last", "n_corr"])
+    a = pd.concat(rows, ignore_index=True).dropna(subset=["rdate"])
+    o = a[~a["corr"]].groupby(["code", "ym"])["rdate"].min().rename("first")
+    c = a[a["corr"]].groupby(["code", "ym"])["rdate"].agg(["max", "count"]).rename(columns={"max": "corr_last", "count": "n_corr"})
+    return pd.concat([o, c], axis=1).reset_index()
+
+
+def apply_release(avail, all_months, all_codes, release, mode="act"):
+    """추정 공개일 배열(월×종목)에 실제 접수일을 덮는다. 실제 접수일이 추정일보다 늦으면(늦은 제출) 늦은 날을 써야
+    미래 정보를 안 본다. 정정 보수(act_corr)는 마지막 정정 접수일보다 앞서 쓰지 않는다."""
+    out = np.array(avail, dtype="datetime64[ns]", copy=True)
+    r = release.copy()
+    r["code"] = r["code"].astype(str).str.strip().str.zfill(6)
+    ym = pd.to_numeric(r["ym"], errors="coerce")
+    r = r[ym.notna()].copy()
+    ym = ym[ym.notna()].astype(int)
+    r["m_idx"] = (ym // 100) * 12 + (ym % 100 - 1)
+    m_pos = r["m_idx"].to_numpy(dtype=int) - int(all_months[0])
+    c_pos = pd.Index(all_codes).astype(str).str.zfill(6).get_indexer(r["code"])
+    ok = (m_pos >= 0) & (m_pos < len(all_months)) & (c_pos >= 0)
+    r, m_pos, c_pos = r[ok], m_pos[ok], c_pos[ok]
+    first = pd.to_datetime(r["first"], errors="coerce").to_numpy(dtype="datetime64[ns]")
+    has = ~np.isnat(first)
+    out[m_pos[has], c_pos[has]] = first[has]
+    if mode == "act_corr" and "corr_last" in r:
+        cl = pd.to_datetime(r["corr_last"], errors="coerce").to_numpy(dtype="datetime64[ns]")
+        hc = ~np.isnat(cl)
+        cur = out[m_pos[hc], c_pos[hc]]
+        out[m_pos[hc], c_pos[hc]] = np.where(np.isnat(cur) | (cl[hc] > cur), cl[hc], cur)
+    return out
+
+
 FIN_WORDS = r"금융|은행|증권|보험|캐피탈|카드|투자회사|리츠"
-# 업종지수 파일에 이름이 없는 코드 중 금융으로 보는 것: 코스피 금융(KGS14P)·증권(KGS16P) 사이 번호라 은행으로 추정
-EXTRA_FIN_CODES = {"KGS15P"}
+# 12-11 사용자 결정: 업종지수 파일에 이름이 없는 코드는 공식 이름 확인 전까지 금융으로 추정하지 않는다(이전: KGS15P 를 은행으로 추정).
+EXTRA_FIN_CODES = set()
 
 
 def fin_codes_from_index(path):

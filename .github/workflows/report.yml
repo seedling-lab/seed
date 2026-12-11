@@ -32,6 +32,7 @@ on:
 env:
   REPORT_MARKETS: "KR"
   REPORT_NAMES: "국내"
+  REPORT_FIX: "1"   # 12-11 사용자 승인: 개선판(관찰·매매 가능 성과, 수치 점검, 검증 상태). 되돌리려면 "0"
 
 concurrency:
   group: report

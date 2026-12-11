@@ -146,7 +146,8 @@ jobs:
               if [ -n "$X" ]; then rclone copyto "$S/05_시장/지수/$YY/$X" info/idx.csv && break; fi
             done
             echo "재무 파일 $(ls fin | wc -l)개 · 업종지수 $([ -f info/idx.csv ] && echo 있음 || echo 없음)"
-            PLAN="--info q/종목정보_$M.csv --fin fin --idx info/idx.csv"
+            mkdir -p rel && rclone copy "$S/07_공시/KR" rel --transfers 16 --checkers 16 2>&1 | tail -1 || true   # 12-11: 재무 실제 접수일(없으면 추정일)
+            PLAN="--info q/종목정보_$M.csv --fin fin --idx info/idx.csv --rel rel"
           fi
           python3 -m seed.quant analyze "$M" --panel "q/패널_$M.parquet" --date "$D" --log "q/추천기록_$M.csv" --out "q/최신_${K}_수치.md" $PLAN
           mkdir -p q/날짜 && cp "q/최신_${K}_수치.md" "q/날짜/${D}_${K}_수치.md"; [ -f "q/최신_${K}_수치.json" ] && cp "q/최신_${K}_수치.json" "q/날짜/${D}_${K}_수치.json" || true

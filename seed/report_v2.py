@@ -417,14 +417,51 @@ def sec_track(D):
     return "".join(h)
 
 
-def sec_model(D, oos):
+def _f2(v, pp=False):
+    if v is None or not isinstance(v, (int, float)) or v != v:
+        return "—"
+    v = 0.0 if abs(v) < 0.005 else v
+    return ("+" if v > 0 else "−" if v < 0 else "") + f"{abs(v):.2f}" + ("%p" if pp else "%")
+
+
+def sec_track_fix(D):
+    """개선판 Ⅳ(REPORT_FIX=1): 관찰 성과와 매매 가능 성과를 나눠 적고, 비교 대상을 주석 정의(유동성 통과)와 맞춘다."""
+    T = D.get("track2")
+    if not T:
+        return sec_track(D)
+    h = ["<h2><span class='no'>Ⅳ</span> 관찰 종목 성과</h2>"]
+    cost = D.get("track2_cost", 0.3)
+    body = []
+    for t in T:
+        dd = None if t.get("trd_mine") is None or t.get("trd_all") is None else t["trd_mine"] - t["trd_all"]
+        miss = f"<span class='fl'>*</span>" if t.get("trd_miss") else ""
+        body.append(f"<tr><td class='num'>{esc(t['date'])}</td><td class='num'>{t['days']}</td><td class='num'>{t['n']}</td>"
+                    f"{cell(_f2(t['obs_mine']))}{cell(_f2(t['obs_all']))}{cell(_f2(t['obs_mine'] - t['obs_all'], True))}<td class='num'>{t.get('obs_up', 0):.0f}%</td>"
+                    f"{cell(_f2(t.get('trd_mine')))}{cell(_f2(t.get('trd_all')))}{cell(_f2(dd, True))}{miss}</tr>")
+    h.append("<table class='t keep wide'><thead><tr><th rowspan='2'>선정일</th><th rowspan='2'>경과<br>거래일</th><th rowspan='2'>종목<br>수</th>"
+             "<th colspan='4'>관찰 성과(선정일 종가 기준)</th><th colspan='3'>매매 가능 성과(다음 거래일 시가·비용 반영)</th></tr>"
+             "<tr><th>선정 종목</th><th>비교 대상</th><th>초과(%p)</th><th>상승 비율</th><th>선정 종목</th><th>비교 대상</th><th>초과(%p)</th></tr></thead>"
+             f"<tbody>{''.join(body)}</tbody></table>")
+    h.append(f"<p class='note b'>평균 수익률이며 점수가 아닙니다. 관찰 성과는 선정일 종가 기준(보고서 발송 전 가격이라 실제 매매 불가), "
+             f"매매 가능 성과는 다음 거래일 시가 매수·최근 종가 평가에 선정 종목 거래비용 {cost}% 차감(세금·호가 미반영). "
+             "비교 대상 = 선정일 유동성 기준 통과 종목 단순 평균(시장지수 아님)."
+             + (" * 다음 거래일 시가가 없는 종목은 빼고 평균." if any(t.get("trd_miss") for t in T) else "") + "</p>")
+    most = max((t["days"] for t in T), default=0)
+    H = D.get("H", 20)
+    if most < H:
+        h.append(f"<p class='warn'>관찰 기간 부족으로 평가 유보 — 가장 긴 기록이 {most}거래일이며 평가모형은 {H}거래일 단위로 검증되었습니다.</p>")
+    return "".join(h)
+
+
+def sec_model(D, oos, fix=False):
     h = ["<h2><span class='no'>Ⅴ</span> 현행 평가모형 검증</h2>"]
+    pub = "실적 공개일(정기보고서 실제 접수일, 없으면 추정일)" if fix else "실적 공개 추정일"
     P = D.get("perf")
     if D.get("plan"):
         h.append("<div class='cap'>종목 평가 기준</div><table class='t kv'><tbody>"
                  "<tr><th>가격 항목 (50%)</th><td>52주 고점 근접도 + 모멘텀 경로 연속성(F06: 12-1개월 구간 상승일−하락일 비율)</td></tr>"
                  "<tr><th>재무 건전성 및 현금창출력 항목 (50%)</th><td>영업현금흐름/EV(F17) + F-스코어 8점 점검(F19). 금융업은 산출하지 않음</td></tr>"
-                 "<tr><th>실적 가산 (20%)</th><td>과거 EPS 시계열 기반 SUE(F18, 컨센서스 아님). 실적 공개 추정일 후 20거래일, 해당 값이 50종목 이상인 날만 적용</td></tr>"
+                 "<tr><th>실적 가산 (20%)</th><td>과거 EPS 시계열 기반 SUE(F18, 컨센서스 아님). " + pub + " 후 20거래일, 해당 값이 50종목 이상인 날만 적용</td></tr>"
                  f"<tr><th>제외</th><td>야간 수익률 상위 10%({D.get('n_excluded', 0)}종목), 20일 평균 거래대금 10억원 미만, 종가 1,000원 미만</td></tr>"
                  "<tr><th>점수</th><td>유동성 통과 종목 내 상대순위 평균(0~100). 절대 평가가 아니며, 산출 가능한 항목이 하나뿐이면 단일 평가항목을 적용</td></tr></tbody></table>")
     if P:
@@ -453,7 +490,9 @@ def sec_model(D, oos):
         h.append("<table class='t keep'><thead><tr><th>점검</th><th>측정값</th><th>사전 설정 기준</th><th>기준 대비</th></tr></thead><tbody>" + body + "</tbody></table>")
     else:
         h.append("<p class='note'>기간 분할 재검증 결과 자료를 읽지 못해 이번 보고서에는 수록하지 않았습니다.</p>")
-    h.append("<ul class='lim'>" + "".join(f"<li>{esc(n)}</li>" for n in LIMITS) + "</ul>")
+    if fix:
+        h.append("<p class='warn'>검증 상태: 구간을 미리 나누고 실제 공시일·실제 시가총액을 반영한 정밀 재검증에서 개발 구간 기준 미달 — 현행 모형은 '검증 제한'이며 점수는 참고용 상대순위입니다.</p>")
+    h.append("<ul class='lim'>" + "".join(f"<li>{esc(n)}</li>" for n in (LIMITS_FIX if fix else LIMITS)) + "</ul>")
     return "".join(h)
 
 
@@ -465,6 +504,15 @@ LIMITS = [
     "시가총액: 과거 시가총액은 현재 상장주식수 × 수정종가로 근사한 값이며 당시 실제 주식수를 반영하지 않습니다.",
     "F17·F19는 간이 계산이며 F18은 컨센서스가 아닌 EPS 시계열 기반입니다.",
     "거래비용은 일률적으로 0.3%를 적용하였으며, 실제 수수료·세금·호가 및 거래정지 등에 따른 개별 거래 제약은 반영하지 않았습니다.",
+]
+
+LIMITS_FIX = [
+    LIMITS[0],
+    "생존편향: 상장폐지 종목 자료가 없어 영향을 측정할 수 없으며, 과거 성과가 실제보다 높게 나타날 수 있습니다.",
+    "재무자료: 최신 정정본 값(최초 공시 수치 미보존)이며, 공개 시점은 정기보고서 실제 최초 접수일(기록이 없으면 분기말+45일·결산기말+90일 추정일)입니다.",
+    LIMITS[3],
+    LIMITS[4],
+    LIMITS[5],
 ]
 
 
@@ -499,10 +547,23 @@ td.num { text-align: right; white-space: nowrap; } td.lbl { text-align: left; } 
 """
 
 
-def build_html(day, D, summary_text="", oos_text=""):
+def build_html(day, D, summary_text="", oos_text="", fix=None):
+    if fix is None:
+        fix = os.environ.get("REPORT_FIX", "") == "1"   # 기본 꺼짐: 운영 보고서는 그대로
     sm = parse_summary(summary_text) if summary_text else {"date": "", "idx": [], "facts": {}, "flow_f": [], "flow_i": [], "head": "", "sectors": []}
     oos = parse_oos(oos_text)
-    parts = [head_block(day, D, sm), sec_market(sm), sec_picks(D), sec_changes(D), f"<div class='sect'>{sec_track(D)}</div>", sec_model(D, oos),
+    gate_bad = []
+    if fix:
+        from seed.report_gate import check
+        gate_bad, gate_warn = check(D, day)
+        for x in gate_bad + gate_warn:
+            print(("수치 검증 실패: " if x in gate_bad else "수치 검증 경고: ") + x, file=sys.stderr)
+    if gate_bad:
+        body = [f"<h2><span class='no'>Ⅱ~Ⅴ</span> 종목 평가 수치 — 검증 실패로 미수록</h2><p class='warn'>발송 전 자동 점검에서 수치 자료 오류가 확인되어 이번 보고서에는 종목 평가·성과 수치를 싣지 않았습니다. 사유: "
+                + esc(" · ".join(gate_bad)) + "</p>"]
+    else:
+        body = [sec_picks(D), sec_changes(D), f"<div class='sect'>{sec_track_fix(D) if fix else sec_track(D)}</div>", sec_model(D, oos, fix)]
+    parts = [head_block(day, D, sm), sec_market(sm), *body,
              "<p class='note' style='margin-top:8pt'>본 보고서는 모의 관찰 기록이며 매매를 권유하지 않습니다. 투자 판단과 책임은 사용자에게 있으며, 시세 자료는 개인 투자 목적으로만 사용합니다.</p>"]
     return f"<html><head><meta charset='utf-8'><style>{CSS}</style></head><body>{''.join(parts)}</body></html>"
 

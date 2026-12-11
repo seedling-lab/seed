@@ -10,9 +10,10 @@ permissions:
   contents: read
 concurrency:
   group: report-fix-test
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   compare:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[compare]')
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -46,6 +47,7 @@ jobs:
           tools/rclone_setup.sh >/dev/null 2>&1 || true
           rclone copy out "seed:seed자료/99_시험/보고서개선_20261211/비교" -v 2>&1 | grep -E 'Copied|ERROR' || true
   pdf:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[pdf]')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

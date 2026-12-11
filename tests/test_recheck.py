@@ -12,7 +12,7 @@ def test_fin_codes_from_index(tmp_path):
     p = tmp_path / "i.csv"
     p.write_text("지수코드,한글종목명\nKGS14P,코스피 금융\nKGS16P,코스피 증권\nKGS09P,코스피 전기·전자\nQGS05P,금융\n",
                  encoding="utf-8-sig")
-    assert fin_codes_from_index(str(p)) == {"KGS14P", "KGS16P", "QGS05P", "KGS15P"}
+    assert fin_codes_from_index(str(p)) == {"KGS14P", "KGS16P", "QGS05P"}
     assert fin_codes_from_index(str(tmp_path / "없음.csv")) is None
 
 

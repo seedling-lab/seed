@@ -200,6 +200,37 @@ def pit_wide(fin_long, dates, lag_q=45, lag_y=90, q4_use_lag_y=True, release=Non
     return P
 
 
+def load_release(src, y0=2009):
+    """07_공시/KR/연/날짜_공시.csv → 정기보고서(사업·반기·분기) 최초 접수일·마지막 정정 접수일. 없거나 못 읽으면 빈 표."""
+    import glob
+    rows = []
+    if not (src and os.path.isdir(src)):
+        return pd.DataFrame(columns=["code", "ym", "first", "corr_last", "n_corr"])
+    for y in sorted(os.listdir(src)):
+        if not y.isdigit() or int(y) < y0:
+            continue
+        for p in sorted(glob.glob(os.path.join(src, y, "*.csv"))):
+            try:
+                d = pd.read_csv(p, encoding="utf-8-sig", dtype=str, usecols=["접수일자", "종목코드", "보고서명"])
+            except Exception:
+                continue
+            d = d[d["종목코드"].notna() & d["보고서명"].str.contains("사업보고서|반기보고서|분기보고서", na=False)]
+            if d.empty:
+                continue
+            m = d["보고서명"].str.extract(r"(\d{4})\.(\d{2})\)")
+            d = d.assign(ym=(m[0] + m[1]), corr=d["보고서명"].str.startswith("["))
+            d = d[d["ym"].notna() & ~d["보고서명"].str.contains("감사보고서|첨부추가|\\[발행조건확정\\]", na=False)]
+            rd = pd.to_datetime(d["접수일자"].str.replace("-", ""), format="%Y%m%d", errors="coerce")
+            rows.append(pd.DataFrame({"code": d["종목코드"].str.strip().str.zfill(6), "ym": d["ym"].astype(int),
+                                      "rdate": rd, "corr": d["corr"].to_numpy()}))
+    if not rows:
+        return pd.DataFrame(columns=["code", "ym", "first", "corr_last", "n_corr"])
+    a = pd.concat(rows, ignore_index=True).dropna(subset=["rdate"])
+    o = a[~a["corr"]].groupby(["code", "ym"])["rdate"].min().rename("first")
+    c = a[a["corr"]].groupby(["code", "ym"])["rdate"].agg(["max", "count"]).rename(columns={"max": "corr_last", "count": "n_corr"})
+    return pd.concat([o, c], axis=1).reset_index()
+
+
 def apply_release(avail, all_months, all_codes, release, mode="act"):
     """추정 공개일 배열(월×종목)에 실제 접수일을 덮는다. 실제 접수일이 추정일보다 늦으면(늦은 제출) 늦은 날을 써야
     미래 정보를 안 본다. 정정 보수(act_corr)는 마지막 정정 접수일보다 앞서 쓰지 않는다."""
@@ -226,8 +257,8 @@ def apply_release(avail, all_months, all_codes, release, mode="act"):
 
 
 FIN_WORDS = r"금융|은행|증권|보험|캐피탈|카드|투자회사|리츠"
-# 업종지수 파일에 이름이 없는 코드 중 금융으로 보는 것: 코스피 금융(KGS14P)·증권(KGS16P) 사이 번호라 은행으로 추정
-EXTRA_FIN_CODES = {"KGS15P"}
+# 12-11 사용자 결정: 업종지수 파일에 이름이 없는 코드는 공식 이름 확인 전까지 금융으로 추정하지 않는다(이전: KGS15P 를 은행으로 추정).
+EXTRA_FIN_CODES = set()
 
 
 def fin_codes_from_index(path):

@@ -1,0 +1,37 @@
+name: krx-hist
+# KRX Open API — 과거 일별매매정보 전체 열(2010-01~2023-11, 상장폐지 종목 포함). seed/krx_hist.py.
+# 12-11 사용자 승인(검증용 자료 보완, 12-10 범위 결정의 예외). 손 실행만, 이어받기. 운영 수집·예약 불변.
+# 12-11 23:50 이어서: 재검증용으로 2023-12~2026-12-10 추가(push 실행 기본값).
+on:
+  workflow_dispatch:
+    inputs:
+      max_calls: {description: "호출 한도", default: "9000"}
+      start: {description: "시작일", default: "20100104"}
+      end: {description: "끝일", default: "20231130"}
+  push:
+    branches: [krx-hist-run]
+permissions:
+  contents: read
+concurrency:
+  group: krx-hist
+  cancel-in-progress: false
+jobs:
+  krx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: rclone 준비
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: tools/rclone_setup.sh
+      - name: KRX 과거 일별매매
+        env:
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+        run: python3 -m seed.krx_hist --max-calls "${{ inputs.max_calls || '9000' }}" --start "${{ inputs.start || '20231201' }}" --end "${{ inputs.end || '20261210' }}"
+      - name: 저장 용량(건수·바이트만)
+        if: always()
+        run: |
+          [ -d krxh_out ] && du -sh krxh_out && find krxh_out -type f | wc -l || true

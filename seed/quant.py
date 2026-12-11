@@ -475,6 +475,41 @@ def track(log, C, market, today):
     return sorted(out, reverse=True)
 
 
+def track_trade(log, C, O, U, cost=COST):
+    """보고서 개선(작업 브랜치): 관찰 성과 두 가지를 같은 비교 대상으로.
+    관찰 = 선정일 종가 → 최근 종가. 매매 가능 = 선정 다음 거래일 시가 → 최근 종가, 비용 차감(보고서가 다음 날 아침 발송).
+    비교 대상 = 선정일 유동성 통과 종목 평균(보고서 주석과 같은 정의). 매매 가능 쪽 비교 대상도 같은 시가 기준, 비용은 선정 종목에만."""
+    if log is None or log.empty or O is None:
+        return []
+    if "kind" in log:
+        log = log[log["kind"].fillna("pick") == "pick"]
+    last = C.index[-1]
+    out = []
+    for d, g in log.groupby("date"):
+        if d not in C.index or d >= last:
+            continue
+        i = C.index.get_loc(d)
+        u = U.loc[d].fillna(False) if d in U.index else None
+        bench = list(u[u].index) if u is not None else []
+        codes = list(g["code"].astype(str))
+        p1 = C.loc[last]
+        r_obs = (p1 / C.loc[d] - 1).replace([np.inf, -np.inf], np.nan)
+        mine_o = r_obs.reindex(codes).dropna()
+        if mine_o.empty or len(bench) < 50:
+            continue
+        row = {"date": str(d), "days": int(C.index.get_loc(last) - i), "n": int(len(mine_o)),
+               "obs_mine": mine_o.mean() * 100, "obs_all": r_obs.reindex(bench).mean() * 100, "obs_up": (mine_o > 0).mean() * 100,
+               "trd_days": None, "trd_n": 0, "trd_mine": None, "trd_all": None, "trd_miss": 0}
+        if i + 1 < len(C.index) and C.index[i + 1] <= last:
+            o1 = O.iloc[i + 1]
+            r_trd = (p1 / o1 - 1).replace([np.inf, -np.inf], np.nan)
+            mt = r_trd.reindex(codes)
+            row.update({"trd_days": int(C.index.get_loc(last) - i - 1), "trd_n": int(mt.notna().sum()), "trd_miss": int(mt.isna().sum()),
+                        "trd_mine": mt.mean() * 100 - cost if mt.notna().any() else None, "trd_all": r_trd.reindex(bench).mean() * 100})
+        out.append(row)
+    return sorted(out, key=lambda x: x["date"], reverse=True)
+
+
 def holdings(log, C, sc, d, picks, excluded=()):
     """보유 장부를 기록에서 되살린다. 진입=상위 20 첫 등장, 청산=20거래일 경과 또는 상위 20% 밖."""
     held = {}
@@ -694,6 +729,12 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
     else:
         L.append("아직 없음(오늘부터 쌓임).")
     L.append("")
+    try:  # 보고서 개선(작업 브랜치): 같은 비교 대상(유동성 통과)·매매 가능 성과. JSON 에만 더하고 기존 값은 그대로.
+        O_ = wide(df, "open").reindex_like(C) if "open" in df and df["open"].notna().any() else None
+        D["track2"] = [{k: (round(v, 4) if isinstance(v, float) else v) for k, v in x.items()} for x in track_trade(log, C, O_, U)[:15]]
+        D["track2_cost"] = COST
+    except Exception as e:  # noqa: BLE001
+        print("매매 가능 성과 계산 실패(무시):", repr(e))
 
     log = log[log["date"] != d]   # 같은 날 다시 돌리면 그날 추천은 새것으로
     parts = [log]

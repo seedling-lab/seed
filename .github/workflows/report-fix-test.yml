@@ -1,0 +1,47 @@
+name: report-fix-test
+# 보고서 개선 시험(작업 브랜치 전용). 점수 방식·공시일 비교. 결과는 seed자료/99_시험/보고서개선_20261211 에만.
+# 메리츠·메일·추천기록·운영 파일 안 건드림. 로그에는 개수·비율·통계만.
+on:
+  push:
+    branches: [report-improve-20261211]
+    paths: ["research/report_fix/**", ".github/workflows/report-fix-test.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: report-fix-test
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 비교 실행
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          pip install -q pandas pyarrow
+          mkdir -p q fin rel out
+          rclone copy "seed:seed자료/12_퀀트" q --include "패널_KR.parquet" --include "종목정보_KR.csv"
+          rclone copy "seed:seed자료/04_재무/KR" fin --transfers 16 --checkers 16 --stats-one-line --stats 120s 2>&1 | tail -1
+          rclone copy "seed:seed자료/07_공시/KR" rel --transfers 16 --checkers 16 --stats-one-line --stats 120s 2>&1 | tail -1
+          echo "재무 $(ls fin | wc -l)개, 공시 연도 $(ls rel | wc -l)개"
+          for Y in $(TZ=Asia/Seoul date +%Y) $(( $(TZ=Asia/Seoul date +%Y) - 1 )); do
+            F=$(rclone lsf "seed:seed자료/05_시장/지수/$Y" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1)
+            if [ -n "$F" ]; then rclone copyto "seed:seed자료/05_시장/지수/$Y/$F" q/idx.csv; break; fi
+          done
+          cp research/report_fix/00_사전설정.md out/
+          set -o pipefail
+          python3 -m research.report_fix.compare --panel q/패널_KR.parquet --info q/종목정보_KR.csv --fin fin --idx q/idx.csv --rel rel --out out 2>&1 | tee out/실행로그.txt
+      - name: 결과 올리기(시험 폴더만)
+        if: always()
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh >/dev/null 2>&1 || true
+          rclone copy out "seed:seed자료/99_시험/보고서개선_20261211/비교" -v 2>&1 | grep -E 'Copied|ERROR' || true

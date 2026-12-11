@@ -17,6 +17,10 @@ KEY_DISC = ("영업(잠정)실적", "실적", "유상증자", "무상증자", "�
 US_FORMS = ("8-K", "10-K", "10-Q", "S-1", "SC 13D", "SC 13G", "DEF 14A", "6-K", "20-F")
 
 
+
+# 지수 파일에 이름이 없는 업종코드 중 메리츠 지수 시세 조회로 공식 이름을 확인한 것(12-11). 확인 안 된 코드(QGS48P·KGS15P)는 넣지 않는다.
+IDX_NAMES_CONFIRMED = {"KGS25P": "부동산", "KGS26P": "IT 서비스", "QGS95P": "통신", "QGS96P": "IT 서비스"}   # 메리츠 이름에서 시장 머리말(코스피·코스닥)은 빼고 저장(요약이 따로 붙임)
+
 def read(path):
     if not os.path.exists(path):
         return []
@@ -263,7 +267,7 @@ def kr_sectors(out, day, stocks, idx):
     lst = read(f"{out}/06_종목목록/KR/{y}/{day}_국내_종목목록.csv")
     if not lst:
         return table("업종별 흐름", [], [], "(종목 목록 파일 없음)")
-    names = {r.get("지수코드"): r.get("한글종목명") for r in idx}
+    names = {**IDX_NAMES_CONFIRMED, **{r.get("지수코드"): r.get("한글종목명") for r in idx if r.get("한글종목명")}}
     ichg = {r.get("지수코드"): r.get("전일대비율") for r in idx}
     code_of = {}
     for r in lst:

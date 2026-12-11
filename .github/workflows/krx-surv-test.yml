@@ -1,0 +1,58 @@
+name: krx-surv-test
+# 생존 편향 제거 재검증(작업 브랜치 전용, SEED-20261211-KRX-SURV). 결과는 seed자료/99_시험/생존편향재검증_20261211 에만.
+# 메리츠·메일·추천기록·운영 파일 안 건드림. 로그에는 개수·비율·통계만. 커밋 메시지에 [run] 이 있을 때만 돈다.
+on:
+  push:
+    branches: [krx-surv-20261211]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: krx-surv-test
+  cancel-in-progress: false
+jobs:
+  run:
+    if: contains(github.event.head_commit.message, '[run]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: KRX 추가 수집(krx-hist) 끝날 때까지 기다리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 60); do
+            n=$(gh run list -R "$GITHUB_REPOSITORY" -w krx-hist -L 5 --json status -q '[.[]|select(.status!="completed")]|length')
+            [ "$n" = "0" ] && echo "krx-hist 끝남" && exit 0
+            sleep 60
+          done
+          echo "60분 넘게 안 끝남"; exit 1
+      - name: 재검증 실행
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh
+          pip install -q pandas pyarrow
+          mkdir -p q fin rel krx out
+          rclone copy "seed:seed자료/12_퀀트" q --include "패널_KR.parquet" --include "종목정보_KR.csv"
+          rclone copy "seed:seed자료/04_재무/KR" fin --transfers 16 --checkers 16 --stats-one-line --stats 120s 2>&1 | tail -1
+          rclone copy "seed:seed자료/07_공시/KR" rel --transfers 16 --checkers 16 --stats-one-line --stats 120s 2>&1 | tail -1
+          rclone copy "seed:seed자료/15_KRX/일별매매_과거" krx --transfers 16 --checkers 16 --stats-one-line --stats 120s 2>&1 | tail -1
+          echo "재무 $(ls fin | wc -l)개, 공시 연도 $(ls rel | wc -l)개, KRX 월 $(find krx -name '*.csv' | wc -l)개"
+          for Y in $(TZ=Asia/Seoul date +%Y) $(( $(TZ=Asia/Seoul date +%Y) - 1 )); do
+            F=$(rclone lsf "seed:seed자료/05_시장/지수/$Y" --include "*_국내지수.csv" 2>/dev/null | sort | tail -1)
+            if [ -n "$F" ]; then rclone copyto "seed:seed자료/05_시장/지수/$Y/$F" q/idx.csv; break; fi
+          done
+          cp research/krx_surv/00_사전설정.md out/
+          set -o pipefail
+          python3 -m research.krx_surv.run --krx krx --panel q/패널_KR.parquet --info q/종목정보_KR.csv --fin fin --idx q/idx.csv --rel rel --out out 2>&1 | tee out/실행로그.txt
+      - name: 결과 올리기(시험 폴더만)
+        if: always()
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          tools/rclone_setup.sh >/dev/null 2>&1 || true
+          rclone copy out "seed:seed자료/99_시험/생존편향재검증_20261211" -v 2>&1 | grep -E 'Copied|ERROR' || true

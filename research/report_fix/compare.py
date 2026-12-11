@@ -140,6 +140,8 @@ def summ(R):
     t = e.mean() / (e.std() + 1e-12) * np.sqrt(len(e)) if len(e) >= 2 else np.nan
     f = lambda x: None if x is None or not np.isfinite(x) else round(float(x), 4)
     sel = v["선택수"].sum() if "선택수" in v else 0
+    if "가격만" not in v:
+        sel = 0
     return {"n": int(len(v)), "e": f(e.mean()), "hit": f((e > 0).mean() * 100) if len(e) else None,
             "recent": f(rec.mean()) if len(rec) else None, "recent_n": int(len(rec)), "t": f(t),
             "worst": f(e.min()) if len(e) else None,

@@ -436,11 +436,11 @@ def sec_track_fix(D):
         dd = None if t.get("trd_mine") is None or t.get("trd_all") is None else t["trd_mine"] - t["trd_all"]
         miss = f"<span class='fl'>*</span>" if t.get("trd_miss") else ""
         body.append(f"<tr><td class='num'>{esc(t['date'])}</td><td class='num'>{t['days']}</td><td class='num'>{t['n']}</td>"
-                    f"{cell(_f2(t['obs_mine']))}{cell(_f2(t['obs_all']))}{cell(_f2(t['obs_mine'] - t['obs_all'], True))}"
+                    f"{cell(_f2(t['obs_mine']))}{cell(_f2(t['obs_all']))}{cell(_f2(t['obs_mine'] - t['obs_all'], True))}<td class='num'>{t.get('obs_up', 0):.0f}%</td>"
                     f"{cell(_f2(t.get('trd_mine')))}{cell(_f2(t.get('trd_all')))}{cell(_f2(dd, True))}{miss}</tr>")
     h.append("<table class='t keep wide'><thead><tr><th rowspan='2'>선정일</th><th rowspan='2'>경과<br>거래일</th><th rowspan='2'>종목<br>수</th>"
-             "<th colspan='3'>관찰 성과(선정일 종가 기준)</th><th colspan='3'>매매 가능 성과(다음 거래일 시가·비용 반영)</th></tr>"
-             "<tr><th>선정 종목</th><th>비교 대상</th><th>초과(%p)</th><th>선정 종목</th><th>비교 대상</th><th>초과(%p)</th></tr></thead>"
+             "<th colspan='4'>관찰 성과(선정일 종가 기준)</th><th colspan='3'>매매 가능 성과(다음 거래일 시가·비용 반영)</th></tr>"
+             "<tr><th>선정 종목</th><th>비교 대상</th><th>초과(%p)</th><th>상승 비율</th><th>선정 종목</th><th>비교 대상</th><th>초과(%p)</th></tr></thead>"
              f"<tbody>{''.join(body)}</tbody></table>")
     h.append(f"<p class='note b'>모두 평균 수익률이며 상대평가 점수가 아닙니다. 관찰 성과는 선정일 종가에서 잰 값으로, 보고서가 다음 거래일 아침에 발송되므로 실제로는 매매할 수 없는 가격입니다. "
              f"매매 가능 성과는 다음 거래일 시가에 사서 최근 종가까지 보유했다고 보고 선정 종목에서 거래비용 {cost}%를 뺀 값입니다(세금·호가 차이는 미반영). "

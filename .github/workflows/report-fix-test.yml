@@ -68,7 +68,7 @@ jobs:
           rclone copyto "seed:seed자료/12_퀀트/최신_국내_수치.md" orig/q.md
           rclone copyto "seed:seed자료/12_퀀트/최신_국내_수치.json" orig/q.json
           rclone copyto "seed:seed자료/12_퀀트/표본외검증_KR/검증결과.md" sum/oos.md || true
-          F=$(rclone lsf "seed:seed자료/09_요약/KR/2026" | grep '^2026-12-10_요약.md$' | head -1)
+          F=$(rclone lsf "seed:seed자료/09_요약/KR/2026" | grep '^2026-12-10' | grep '_요약.md$' | head -1); echo "요약 파일: ${F:-없음}"
           [ -n "$F" ] && rclone copyto "seed:seed자료/09_요약/KR/2026/$F" sum/s.md && rclone copyto "seed:seed자료/09_요약/KR/2026/${F%.md}.json" sum/s.json 2>/dev/null || true
           # 추천기록은 임시 사본만(12-10 선정분은 빼고 다시 계산 — 같은 날 다시 돌린 것과 같음). 드라이브에 안 올림.
           python3 - <<'PY'

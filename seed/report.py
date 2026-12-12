@@ -365,7 +365,8 @@ def main(argv=None):
     ap.add_argument("--prev", default="", help="직전 발송완료.txt(빈 칸 연속 감시)")
     ap.add_argument("--quant", default="", help="12_퀀트 수치 md 파일들(쉼표) — 주면 수치만 보고서")
     ap.add_argument("--force", action="store_true", help="발송완료 기록이 있어도 다시 보냄")
-    ap.add_argument("--layout", default="legacy", choices=["legacy", "v2"], help="수치 보고서 모양: legacy(기존 정상 운영판) / v2(개선판 — 시험·승인 뒤 사용)")
+    ap.add_argument("--layout", default="legacy", choices=["legacy", "v2", "v3"], help="수치 보고서 모양: legacy(기존 정상 운영판) / v2(개선판) / v3(선별 종목 중심)")
+    ap.add_argument("--sellog", default="", help="v3 선별 기록 CSV(날짜·코드·이름·순위). 실제 발송 때만 오늘 기록을 덧붙임")
     ap.add_argument("--oos", default="", help="표본외 검증 결과 md(v2 의 Ⅴ에 사용)")
     a = ap.parse_args(argv)
     d = a.dir
@@ -481,11 +482,36 @@ def numbers_v2(a, sm):
     return report_v2.build_html(a.date, D, kr, oos)
 
 
+def numbers_v3(a, sm):
+    """v3 HTML(투자를 고려할 종목 선별 보고). 실패하면 예외 → 호출부가 v2·기존 모양으로 되돌림.
+    반환: (html, 오늘 선별 목록). 선별 기록(--sellog)은 읽기만 하고, 쓰기는 실제 발송 뒤 호출부가 한다."""
+    from seed import report_v2, report_v3
+    first = [x for x in a.quant.split(",") if x][0]
+    with open(os.path.splitext(first)[0] + ".json", encoding="utf-8") as fh:
+        D = json.load(fh)
+    kr = next((t for t in sm if "국내" in t[:120]), sm[0] if sm else "")
+    smd = report_v2.parse_summary(kr) if kr else None
+    picks = D.get("picks", [])
+    sel = report_v3.select(picks)
+    log = report_v3.read_log(a.sellog)
+    codes = [p["code"] for p, _ in sel]
+    streak = report_v3.streaks(log, a.date, codes)
+    drop = report_v3.dropped(log, a.date, set(codes), picks)
+    return report_v3.render(D, sel, smd, streak=streak, drop=drop), sel
+
+
 def send_numbers(a, d, qm, sm):
     k = kind_of(a.date) or "매일"
     pdf = a.pdf or os.path.join(d, f"seed_수치보고_{a.date}.pdf")
     html_text = None
-    if getattr(a, "layout", "legacy") == "v2":
+    v3_sel = None
+    if getattr(a, "layout", "legacy") == "v3":
+        try:
+            html_text, v3_sel = numbers_v3(a, sm)
+        except Exception as e:  # noqa: BLE001 — v3 가 안 되면 v2 로
+            print("선별 보고(v3) 실패 — v2 로:", repr(e))
+            a.layout = "v2"
+    if html_text is None and getattr(a, "layout", "legacy") == "v2":
         try:
             html_text = numbers_v2(a, sm)
         except Exception as e:  # noqa: BLE001 — 개선판이 안 되면 기존 정상 운영판으로
@@ -498,6 +524,10 @@ def send_numbers(a, d, qm, sm):
         print("수치 파일 없음 — 요약만 보냄")
     subj = f"[seed] {label(a.date)} 수치 보고" + (" (샘플)" if a.mode == "sample" else "")
     send_mail(pdf, subj, f"{label(a.date)} 수치 보고(PDF 첨부). " + ("국내·미국" if any("미국 수치" in q for q in qm) else "국내") + " 오늘 살펴볼 종목 20개, 점수의 과거 성적, 지난번 추천 기록.\n")
+    if v3_sel is not None and a.sellog and not a.preview:
+        from seed import report_v3
+        report_v3.append_log(a.sellog, a.date, v3_sel)      # 메일을 보낸 뒤에만 기록(재실행하면 같은 날짜는 덮어씀)
+        print("선별 기록:", a.sellog, len(v3_sel), "종목")
     os.makedirs(os.path.join(d, "sent"), exist_ok=True)
     st = {"수치": f"{len(qm)}개 시장"}
     with open(os.path.join(d, "sent", "발송완료.txt"), "w", encoding="utf-8") as f:

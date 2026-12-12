@@ -256,7 +256,7 @@ def render(D, sel, sm=None, extra=None, streak=None, drop=None):
     if drop:
         h.append("<h2 class='m'>선별 해제</h2><table class='kv'>" + "".join(
             f"<tr><th>{esc(d['name'])}</th><td>{d['days']}일 연속 선별 후 해제 · {esc(d['why'])}</td></tr>" for d in drop) + "</table>")
-    css = ("body{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;max-width:780px;margin:24px auto;color:#222}"
+    css = ("body{font-family:'Noto Sans CJK KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif;max-width:780px;margin:24px auto;color:#222}"
            "h1{font-size:22px;margin:0}.d{color:#777;margin:2px 0 14px}h2.m{font-size:17px;border-bottom:2px solid #333;padding-bottom:3px;margin:22px 0 8px}"
            ".s{border-top:1px solid #bbb;padding:10px 0 4px}h2{font-size:16px;margin:0 0 4px}h2 span{font-size:12px;color:#666;font-weight:400}"
            ".sub{margin:0 0 6px;color:#444}p{font-size:14px;line-height:1.65;margin:5px 0}.ok{color:#0a6b2d}"

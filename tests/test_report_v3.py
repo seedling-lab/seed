@@ -62,3 +62,19 @@ def test_render_has_sections():
     html = r.render({"asof": "2026-12-10"}, sel, None, streak={"000001": 3}, drop=[{"name": "A", "code": "1", "days": 2, "why": "x"}])
     assert "3일째 선별" in html and "진입가" in html and "선별 해제" in html
     assert "<h2 class='m'>투자를 고려할 종목 1개</h2>" in html
+
+
+def test_numbers_v3_end_to_end(tmp_path):
+    """report.numbers_v3: 수치 json → 선별 → HTML, 선별 기록은 읽기만(쓰기는 발송 뒤)."""
+    import json
+    from types import SimpleNamespace
+    from seed import report
+    D = {"asof": "2026-12-10", "picks": [pick(1, px=1000.0, vol20=2.0), pick(2, "000002", px=2000.0, vol20=1.0)]}
+    (tmp_path / "kr.json").write_text(json.dumps(D), encoding="utf-8")
+    log = tmp_path / "log.csv"
+    r.append_log(str(log), "2026-12-09", [(pick(1), {})])
+    a = SimpleNamespace(quant=str(tmp_path / "kr.md"), date="2026-12-10", sellog=str(log))
+    h, sel = report.numbers_v3(a, [])
+    assert [p["code"] for p, _ in sel] == ["000001", "000002"]
+    assert "2일째 선별" in h and "오늘 신규" in h and "진입가" in h
+    assert len(r.read_log(str(log))) == 1          # 읽기만 했으므로 기록은 그대로

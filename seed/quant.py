@@ -633,6 +633,14 @@ def analyze(market, panel, date, log_path, out_md, names=None, info=None, fin=No
             L.append("| " + " | ".join(row) + " |")
             pk = {"rank": i, "name": names.get(code, code), "code": code, "cells": row[3:], "score": f"{s * 100:.0f}",
                   "days": int(C[code].notna().sum())}
+            # 보고서 v3 용: 종가 숫자·52주 고점·최근 20일 일간 변동성(%) — 기존 칸·계산은 그대로, 키만 추가
+            try:
+                px, hr = float(c.iloc[-1]), float(f["hi52"][code].iloc[-1])
+                vol = float(c.pct_change().iloc[-20:].std() * 100)
+                if np.isfinite(px) and np.isfinite(hr) and hr > 0 and np.isfinite(vol):
+                    pk.update(px=px, hi52_px=px / hr, vol20=round(vol, 3))
+            except (KeyError, ValueError, IndexError):
+                pass
             if parts is not None and code in parts.index:
                 a1, a2, bn = parts.loc[code, "ax1"], parts.loc[code, "ax2"], parts.loc[code, "bonus"]
                 pk.update(ax1=None if not np.isfinite(a1) else round(float(a1) * 100), ax2=None if not np.isfinite(a2) else round(float(a2) * 100),

@@ -78,14 +78,3 @@ def test_numbers_v3_end_to_end(tmp_path):
     assert [p["code"] for p, _ in sel] == ["000001", "000002"]
     assert "2일째 선별" in h and "오늘 신규" in h and "진입가" in h
     assert len(r.read_log(str(log))) == 1          # 읽기만 했으므로 기록은 그대로
-
-
-def test_profile_pure_functions():
-    from seed import profile
-    assert profile.sector_text("58221", {}) == "업종코드 58221"
-    assert profile.sector_text("58221", {"58221": "응용 소프트웨어 개발 및 공급업"}) == "업종: 응용 소프트웨어 개발 및 공급업"
-    assert profile.sector_text("", {}) == ""
-    xml = "<P>[부문별 주요 제품] 부문 주요제품 IT부문 소프트웨어 개발 광고부문 온라인 광고 (1) 영업개황 ...</P>"
-    out = profile.product_text(xml)
-    assert out.startswith("주요 제품: IT부문") and "영업개황" not in out
-    assert profile.product_text("<P>없음</P>") == ""

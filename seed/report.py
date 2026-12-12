@@ -497,13 +497,7 @@ def numbers_v3(a, sm):
     codes = [p["code"] for p, _ in sel]
     streak = report_v3.streaks(log, a.date, codes)
     drop = report_v3.dropped(log, a.date, set(codes), picks)
-    try:  # 업종·주요 제품(참고용): 자료가 없거나 실패하면 그 줄만 빠진다
-        from seed import profile
-        extra = profile.load(codes)
-    except Exception as e:  # noqa: BLE001
-        print("업종·주요 제품 건너뜀:", type(e).__name__)
-        extra = None
-    return report_v3.render(D, sel, smd, extra=extra, streak=streak, drop=drop), sel
+    return report_v3.render(D, sel, smd, streak=streak, drop=drop), sel
 
 
 def send_numbers(a, d, qm, sm):

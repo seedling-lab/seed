@@ -130,7 +130,7 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
           sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core >/dev/null 2>&1 || true
-          pip install -q weasyprint markdown zstandard
+          pip install -q weasyprint markdown
           D="${{ steps.pick.outputs.date }}"
           rclone copy "${{ steps.pick.outputs.dir }}" work --drive-export-formats txt --exclude "자동검증*" || true
           # 12-03: 08:24 예약이 새벽 03:18 에 돌아 미국 새 자료 전에 보냄 → 07시 전 예약 실행은 건너뜀
@@ -187,7 +187,7 @@ jobs:
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: |
           sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core >/dev/null 2>&1 || true
-          pip install -q weasyprint markdown zstandard
+          pip install -q weasyprint markdown
           mkdir -p work sum && cp tests/sample/*.txt work/
           F=$(rclone lsf -R "seed:seed자료/09_요약/KR" 2>/dev/null | grep '_요약.md$' | sort | tail -1)
           S=""; [ -n "$F" ] && rclone copyto "seed:seed자료/09_요약/KR/$F" sum/kr.md && S=sum/kr.md
@@ -196,7 +196,7 @@ jobs:
         if: steps.pick.outputs.mode == 'preview'
         run: |
           sudo apt-get install -y -qq fonts-noto-cjk fonts-dejavu-core >/dev/null 2>&1 || true
-          pip install -q weasyprint markdown zstandard
+          pip install -q weasyprint markdown
           D="${{ steps.pick.outputs.date }}"; mkdir -p work sum pv
           rclone copy "${{ steps.pick.outputs.dir }}" work --drive-export-formats txt --exclude "*.pdf" --exclude "발송완료*" || true
           SUMS=""

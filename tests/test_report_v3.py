@@ -78,3 +78,10 @@ def test_numbers_v3_end_to_end(tmp_path):
     assert [p["code"] for p, _ in sel] == ["000001", "000002"]
     assert "2일째 선별" in h and "오늘 신규" in h and "진입가" in h
     assert len(r.read_log(str(log))) == 1          # 읽기만 했으므로 기록은 그대로
+
+
+def test_basis_label():
+    assert r.basis({"ax1": 80, "ax2": 70}) == "가격·재무 종합"
+    assert r.basis({"ax1": 80, "ax2": None}) == "가격 단일"
+    assert r.basis({"ax1": None, "ax2": 100}) == "재무 단일"
+    assert r.basis({}) == ""

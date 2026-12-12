@@ -174,9 +174,9 @@ def narrative(p, e, mkt_chg=None):
     if a1 is not None and a2 is not None:
         t.append(f"가격 항목 {a1}점, 재무 항목 {a2}점으로 한쪽에 치우치지 않고 두 항목이 함께 높습니다.")
     elif a1 is not None:
-        t.append(f"가격 항목이 {a1}점으로 높고, 재무 항목은 산출되지 않았습니다.")
+        t.append(f"가격 항목이 {a1}점으로 높습니다. 재무 항목은 산출되지 않아 점수는 가격 한 축의 상대순위입니다.")
     elif a2 is not None:
-        t.append(f"재무 항목이 {a2}점으로 높습니다.")
+        t.append(f"재무 항목이 {a2}점으로 높습니다. 가격 항목은 산출되지 않아 점수는 재무 한 축의 상대순위입니다.")
     if bn is not None:
         t.append(f"최근 실적 공시로 실적 가산이 붙어 있습니다(실적 백분위 {bn}).")
     if hi is not None and mom is not None and d20 is not None:
@@ -208,6 +208,18 @@ def market_block(sm, esc):
     return "".join(h)
 
 
+def basis(p):
+    """점수가 어느 축으로 나온 값인지. 한 축만 있으면 그 축의 상대순위(0~100)라서 종합 점수와 같은 잣대가 아니다."""
+    a1, a2 = p.get("ax1"), p.get("ax2")
+    if a1 is not None and a2 is not None:
+        return "가격·재무 종합"
+    if a1 is not None:
+        return "가격 단일"
+    if a2 is not None:
+        return "재무 단일"
+    return ""
+
+
 def render(D, sel, sm=None, extra=None, streak=None, drop=None):
     """한 쪽 HTML. sm 은 report_v2.parse_summary 결과, extra 는 {코드: {'sector':..,'product':..}}."""
     extra = extra or {}
@@ -229,7 +241,7 @@ def render(D, sel, sm=None, extra=None, streak=None, drop=None):
         sub = " · ".join(v for v in (x.get("sector"), x.get("product")) if v)
         n_st = (streak or {}).get(p["code"])
         tag = "" if n_st is None else (f" · {n_st}일째 선별" if n_st > 1 else " · 오늘 신규")
-        h.append(f"<div class='s'><h2>{k}. {esc(p['name'])} <span>{esc(p['code'])} · 점수 {p['rank']}위{tag}</span></h2>")
+        h.append(f"<div class='s'><h2>{k}. {esc(p['name'])} <span>{esc(p['code'])} · 점수 {p['rank']}위 ({basis(p) or '평가축 없음'}){tag}</span></h2>")
         if sub:
             h.append(f"<p class='sub'>{esc(sub)}</p>")
         h.append("<table class='st'><tr><th>종가</th><th>5일</th><th>20일</th><th>12-1개월</th><th>고점 대비</th><th>외국인 20일</th><th>기관 20일</th><th>점수</th></tr><tr>"
